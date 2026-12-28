@@ -4,6 +4,13 @@
 
 ## On-device test
 
+[Hercules serial log — learning, running, stopped and monitoring](Hercules_Test_Log.txt)
+
+<img src="hercules-running-test.webp" width="360" alt="Original photo of Hercules output"> <img src="oled-monitoring.webp" width="320" alt="Original OLED display photo">
+
+[Hercules sensor test photo](hercules-sensor-test.webp)
+
+
 The following values were transcribed from a successful Hercules session after 20 learning windows. Each row pairs the same window number from two separate tests.
 
 | Window | Running RPM | Running RMS | FFT peak (Hz) | Running similarity | Stopped RMS | Stopped similarity |
@@ -40,6 +47,12 @@ NanoEdge AI Studio tested 6,944 candidate libraries on 20 running and 20 station
 ![Benchmark and confusion matrix](benchmark.webp)
 
 ![Selected processing pipeline and learning curve](pipeline.webp)
+
+[Original NanoEdge AI Library 67 report (PDF)](NanoEdgeAI_Library_67_Report.pdf)
+
+## Additional hardware views
+
+<img src="motor-rpm-sensor.webp" width="270" alt="Optical sensor beside the motor"> <img src="motor-bench.webp" width="270" alt="Motor test bench"> <img src="motor-wiring.webp" width="270" alt="Overhead wiring view">
 
 ## Limits observed during testing
 
