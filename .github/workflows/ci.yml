@@ -1,0 +1,18 @@
+name: Host Unit Tests
+
+on:
+  push:
+    branches: [main, interview-fixes]
+  pull_request:
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and run motor_math tests
+        run: |
+          gcc -std=c11 -Wall -Wextra -Werror -Wshadow -Wconversion \
+              -fsanitize=address,undefined \
+              -Ifirmware tests/test_motor_math.c -lm -o test_motor_math
+          ./test_motor_math
