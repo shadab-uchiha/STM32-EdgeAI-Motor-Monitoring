@@ -136,14 +136,6 @@ gcc -std=c11 -Wall -Wextra -Werror -Wshadow -Wconversion -Ifirmware tests/test_m
 
 ---
 
-## Next Steps (v2 Roadmap)
-
-- [ ] Verify the 5 starred wiring pins and motor supply voltage against your `.ioc`, then commit `.ioc`, `main.h`, `stm32l4xx_it.c`, `stm32l4xx_hal_msp.c`, and `.map` Flash/RAM totals.
-- [ ] Replace tape/foam mounts with rigid brackets and a clean 1-PPR target; cross-check RPM with a tachometer.
-- [ ] Flash refactored `firmware/main.c`, capture clean raw `.txt` logs across 3+ power cycles, and re-test `Q` stop during ramp/capture/report.
-- [ ] Collect a real rotating fault (e.g., small off-center mass) at `±8g`/`±16g` and `800–1600 Hz` with `AI_DETREND_DC = 1`, and evaluate on NanoEdge Step 4 **Validation** vs. an RMS threshold baseline.
-- [ ] Enable `IWDG` watchdog and optional Flash persistence (`neai_anomalydetection_get_knowledge()` / `set_knowledge()`).
-- [ ] Re-export the full NanoEdge Library 67 PDF (uncropped) and crop desktop clutter out of `nanoedge/benchmark.webp` and `media/photos/hercules-*.webp`.
 
 ## License
 
