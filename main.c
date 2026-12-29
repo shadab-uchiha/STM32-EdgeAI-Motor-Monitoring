@@ -20,8 +20,10 @@
 
 #define SETTLE_TIME           5000U
 #define CAPTURE_TIMEOUT       2200U
-#define MAX_RUN_TIME          55000U
-#define MAX_ATTEMPTS          35U
+#define MAX_RETRIES           15U
+#define WINDOW_BUDGET_MS      (CAPTURE_TIMEOUT + 2500U)
+#define SESSION_SETUP_MS      (SETTLE_TIME + 2000U)
+#define RPM_TEST_MS           10000U
 #define MAX_ERRORS            5U
 
 #define PULSES_PER_REV        1U
@@ -43,6 +45,28 @@
 #define ADXL_DATAX0           0x32U
 #define ADXL_FIFO_CTL         0x38U
 #define ADXL_FIFO_STATUS      0x39U
+
+/* FULL_RES: +/-4 g = 0x09, +/-8 g = 0x0A, +/-16 g = 0x0B.
+ * Keep +/-4 g and 200 Hz for Library 67. Range/ODR changes require retraining. */
+#define ADXL_DATA_FORMAT_CFG  0x09U
+#define ADXL_BW_RATE_CFG      0x0BU
+#define ADXL_MIN_COUNT        (-(512L << (ADXL_DATA_FORMAT_CFG & 3U)))
+#define ADXL_MAX_COUNT        (-ADXL_MIN_COUNT - 1L)
+#define ADXL_FIFO_MODE_STREAM 0x80U
+#define ADXL_FIFO_CFG         (ADXL_FIFO_MODE_STREAM | 16U)
+#define ADXL_FIFO_CAPACITY    32U
+#define ADXL_G_PER_LSB        0.0039f
+#define STANDARD_GRAVITY     9.80665f
+
+/* Library 67 expects interleaved raw XYZ, including DC. If set to 1,
+ * apply the same detrending to the training dataset and retrain first. */
+#define AI_DETREND_DC         0
+#if !(ADXL_DATA_FORMAT_CFG & 0x08U) || (ADXL_DATA_FORMAT_CFG & 0x04U)
+#error "ADXL345 configuration must use FULL_RES, right-justified data"
+#endif
+#if SAMPLE_COUNT != 256U
+#error "Regenerate the periodic Hann table for the new sample count"
+#endif
 
 #if NEAI_INPUT_SIGNAL_LENGTH != SAMPLE_COUNT
 #error "NanoEdge signal size mismatch"
@@ -68,15 +92,49 @@ static float input_signal[SAMPLE_COUNT * 3U];
 static float fft_input[SAMPLE_COUNT];
 static float fft_output[SAMPLE_COUNT];
 static float fft_power[SAMPLE_COUNT / 2U + 1U];
-static float hann_window[SAMPLE_COUNT];
+/* Periodic Hann, w[n] = 0.5 - 0.5*cos(2*pi*n/256), stored in Flash. */
+static const float hann_window[SAMPLE_COUNT] = {
+    0.000000000f, 0.000150591f, 0.000602272f, 0.001354772f, 0.002407637f, 0.003760233f, 0.005411745f, 0.007361179f,
+    0.009607360f, 0.012148935f, 0.014984373f, 0.018111967f, 0.021529832f, 0.025235910f, 0.029227967f, 0.033503601f,
+    0.038060234f, 0.042895122f, 0.048005353f, 0.053387849f, 0.059039368f, 0.064956504f, 0.071135695f, 0.077573217f,
+    0.084265194f, 0.091207593f, 0.098396234f, 0.105826786f, 0.113494773f, 0.121395577f, 0.129524437f, 0.137876459f,
+    0.146446609f, 0.155229728f, 0.164220523f, 0.173413579f, 0.182803358f, 0.192384205f, 0.202150348f, 0.212095904f,
+    0.222214883f, 0.232501190f, 0.242948628f, 0.253550904f, 0.264301632f, 0.275194335f, 0.286222453f, 0.297379343f,
+    0.308658284f, 0.320052482f, 0.331555073f, 0.343159130f, 0.354857661f, 0.366643621f, 0.378509910f, 0.390449380f,
+    0.402454839f, 0.414519056f, 0.426634763f, 0.438794662f, 0.450991430f, 0.463217718f, 0.475466163f, 0.487729386f,
+    0.500000000f, 0.512270614f, 0.524533837f, 0.536782282f, 0.549008570f, 0.561205338f, 0.573365237f, 0.585480944f,
+    0.597545161f, 0.609550620f, 0.621490090f, 0.633356379f, 0.645142339f, 0.656840870f, 0.668444927f, 0.679947518f,
+    0.691341716f, 0.702620657f, 0.713777547f, 0.724805665f, 0.735698368f, 0.746449096f, 0.757051372f, 0.767498810f,
+    0.777785117f, 0.787904096f, 0.797849652f, 0.807615795f, 0.817196642f, 0.826586421f, 0.835779477f, 0.844770272f,
+    0.853553391f, 0.862123541f, 0.870475563f, 0.878604423f, 0.886505227f, 0.894173214f, 0.901603766f, 0.908792407f,
+    0.915734806f, 0.922426783f, 0.928864305f, 0.935043496f, 0.940960632f, 0.946612151f, 0.951994647f, 0.957104878f,
+    0.961939766f, 0.966496399f, 0.970772033f, 0.974764090f, 0.978470168f, 0.981888033f, 0.985015627f, 0.987851065f,
+    0.990392640f, 0.992638821f, 0.994588255f, 0.996239767f, 0.997592363f, 0.998645228f, 0.999397728f, 0.999849409f,
+    1.000000000f, 0.999849409f, 0.999397728f, 0.998645228f, 0.997592363f, 0.996239767f, 0.994588255f, 0.992638821f,
+    0.990392640f, 0.987851065f, 0.985015627f, 0.981888033f, 0.978470168f, 0.974764090f, 0.970772033f, 0.966496399f,
+    0.961939766f, 0.957104878f, 0.951994647f, 0.946612151f, 0.940960632f, 0.935043496f, 0.928864305f, 0.922426783f,
+    0.915734806f, 0.908792407f, 0.901603766f, 0.894173214f, 0.886505227f, 0.878604423f, 0.870475563f, 0.862123541f,
+    0.853553391f, 0.844770272f, 0.835779477f, 0.826586421f, 0.817196642f, 0.807615795f, 0.797849652f, 0.787904096f,
+    0.777785117f, 0.767498810f, 0.757051372f, 0.746449096f, 0.735698368f, 0.724805665f, 0.713777547f, 0.702620657f,
+    0.691341716f, 0.679947518f, 0.668444927f, 0.656840870f, 0.645142339f, 0.633356379f, 0.621490090f, 0.609550620f,
+    0.597545161f, 0.585480944f, 0.573365237f, 0.561205338f, 0.549008570f, 0.536782282f, 0.524533837f, 0.512270614f,
+    0.500000000f, 0.487729386f, 0.475466163f, 0.463217718f, 0.450991430f, 0.438794662f, 0.426634763f, 0.414519056f,
+    0.402454839f, 0.390449380f, 0.378509910f, 0.366643621f, 0.354857661f, 0.343159130f, 0.331555073f, 0.320052482f,
+    0.308658284f, 0.297379343f, 0.286222453f, 0.275194335f, 0.264301632f, 0.253550904f, 0.242948628f, 0.232501190f,
+    0.222214883f, 0.212095904f, 0.202150348f, 0.192384205f, 0.182803358f, 0.173413579f, 0.164220523f, 0.155229728f,
+    0.146446609f, 0.137876459f, 0.129524437f, 0.121395577f, 0.113494773f, 0.105826786f, 0.098396234f, 0.091207593f,
+    0.084265194f, 0.077573217f, 0.071135695f, 0.064956504f, 0.059039368f, 0.053387849f, 0.048005353f, 0.042895122f,
+    0.038060234f, 0.033503601f, 0.029227967f, 0.025235910f, 0.021529832f, 0.018111967f, 0.014984373f, 0.012148935f,
+    0.009607360f, 0.007361179f, 0.005411745f, 0.003760233f, 0.002407637f, 0.001354772f, 0.000602272f, 0.000150591f,
+};
 
 static arm_rfft_fast_instance_f32 fft_instance;
 
 static uint8_t oled_buffer[1024];
 
-static char csv[SAMPLE_COUNT * 21U + 3U];
-
 static uint16_t captured_samples;
+static uint32_t capture_elapsed_ms;
+static bool spi_transfer_failed;
 
 static bool ai_ready = false;
 static bool oled_ready = false;
@@ -94,7 +152,10 @@ static volatile bool first_capture = true;
 static bool session_active;
 static bool stop_requested;
 static uint32_t session_start;
-static uint32_t last_stop_poll;
+static uint32_t session_timeout_ms;
+static uint32_t uart_tx_errors;
+static uint32_t uart_rx_errors;
+static uint32_t busy_commands;
 static void Motor_Stop(void);
 static bool Safety_Check(void);
 static bool Wait_Checked(uint32_t ms);
@@ -126,14 +187,56 @@ static void MX_TIM2_Init(void);
 static void MX_USART2_UART_Init(void);
 static void MX_I2C1_Init(void);
 
-static void UART_Print(const char *text)
+static bool UART_Write(const char *text, uint16_t length)
 {
-    HAL_UART_Transmit(
-        &huart2,
-        (uint8_t *)text,
-        (uint16_t)strlen(text),
-        100
-    );
+    if (HAL_UART_Transmit(&huart2, (uint8_t *)text, length, 100U) != HAL_OK) {
+        uart_tx_errors++;
+        return false;
+    }
+    return true;
+}
+
+static bool UART_Print(const char *text)
+{
+    return UART_Write(text, (uint16_t)strlen(text));
+}
+
+/* Single polling RX consumer: no HAL_UART_Receive or RX interrupt in this
+ * application. Errors are counted and cleared even when RXNE is not set. */
+static bool UART_TryRead(uint8_t *command)
+{
+    bool overrun = __HAL_UART_GET_FLAG(&huart2, UART_FLAG_ORE) != RESET;
+    bool noise = __HAL_UART_GET_FLAG(&huart2, UART_FLAG_NE) != RESET;
+    bool framing = __HAL_UART_GET_FLAG(&huart2, UART_FLAG_FE) != RESET;
+    bool received = __HAL_UART_GET_FLAG(&huart2, UART_FLAG_RXNE) != RESET;
+
+    if (received)
+        *command = (uint8_t)huart2.Instance->RDR;
+
+    if (overrun || noise || framing)
+        uart_rx_errors++;
+
+    if (overrun) __HAL_UART_CLEAR_OREFLAG(&huart2);
+    if (noise) __HAL_UART_CLEAR_NEFLAG(&huart2);
+    if (framing) __HAL_UART_CLEAR_FEFLAG(&huart2);
+
+    /* Never interpret a corrupted byte as a command. */
+    return received && !noise && !framing;
+}
+
+static void UART_ReportErrors(void)
+{
+    char msg[112];
+    if (busy_commands || uart_rx_errors || uart_tx_errors) {
+        snprintf(msg, sizeof(msg),
+                 "UART: BUSY REJECTED=%lu RX ERRORS=%lu TX FAILURES=%lu\r\n",
+                 (unsigned long)busy_commands,
+                 (unsigned long)uart_rx_errors,
+                 (unsigned long)uart_tx_errors);
+        if (UART_Print(msg) && busy_commands)
+            UART_Print("UART: RESEND REJECTED COMMANDS WHEN IDLE\r\n");
+    }
+    busy_commands = 0;
 }
 
 /* ================= OLED FONT ================= */
@@ -255,7 +358,6 @@ static uint8_t OLED_Update(void)
 
     for (uint8_t page = 0; page < 8U; page++)
     {
-        if (Safety_Check()) return 0;
         uint8_t position[] =
         {
             0x00,
@@ -438,7 +540,10 @@ static void OLED_Show(
 
     OLED_Print(7, line);
 
-    OLED_Update();
+    if (!Safety_Check()) {
+        OLED_Update();
+        Safety_Check();
+    }
 }
 
 /* ================= RPM ================= */
@@ -526,6 +631,7 @@ static uint8_t ADXL345_Write(
         CS_PORT, CS_PIN, GPIO_PIN_SET
     );
 
+    if (result != HAL_OK) spi_transfer_failed = true;
     return result == HAL_OK;
 }
 
@@ -559,8 +665,10 @@ static uint8_t ADXL345_ReadRegs(
         CS_PORT, CS_PIN, GPIO_PIN_SET
     );
 
-    if (result != HAL_OK)
+    if (result != HAL_OK) {
+        spi_transfer_failed = true;
         return 0;
+    }
 
     memcpy(data, &rx[1], length);
 
@@ -604,8 +712,40 @@ static uint8_t ADXL345_Check(
     return 1;
 }
 
+static bool SPI1_Recover(void)
+{
+    HAL_GPIO_WritePin(CS_PORT, CS_PIN, GPIO_PIN_SET);
+
+    bool overrun = __HAL_SPI_GET_FLAG(&hspi1, SPI_FLAG_OVR) != RESET;
+    HAL_SPI_StateTypeDef state = HAL_SPI_GetState(&hspi1);
+    uint32_t error = HAL_SPI_GetError(&hspi1);
+
+    if (overrun)
+        __HAL_SPI_CLEAR_OVRFLAG(&hspi1);
+
+    if (!spi_transfer_failed && !overrun &&
+        state == HAL_SPI_STATE_READY && error == HAL_SPI_ERROR_NONE)
+        return true;
+
+    UART_Print("STATUS: SPI1 RECOVERY\r\n");
+    if (HAL_SPI_DeInit(&hspi1) != HAL_OK)
+        return false;
+
+    __HAL_RCC_SPI1_FORCE_RESET();
+    __HAL_RCC_SPI1_RELEASE_RESET();
+
+    /* HAL_SPI_Init calls the existing MSP initialization for clock/pins. */
+    if (HAL_SPI_Init(&hspi1) != HAL_OK)
+        return false;
+
+    spi_transfer_failed = false;
+    return true;
+}
+
 static uint8_t ADXL345_Init(void)
 {
+    if (!SPI1_Recover())
+        return 0;
     if (!ADXL345_Check(ADXL_DEVID, 0xE5))
         return 0;
 
@@ -617,16 +757,16 @@ static uint8_t ADXL345_Init(void)
     if (!ADXL345_Write(ADXL_FIFO_CTL, 0x00))
         return 0;
 
-    if (!ADXL345_Write(ADXL_DATA_FORMAT, 0x09))
+    if (!ADXL345_Write(ADXL_DATA_FORMAT, ADXL_DATA_FORMAT_CFG))
         return 0;
 
-    if (!ADXL345_Write(ADXL_BW_RATE, 0x0B))
+    if (!ADXL345_Write(ADXL_BW_RATE, ADXL_BW_RATE_CFG))
         return 0;
 
-    if (!ADXL345_Check(ADXL_DATA_FORMAT, 0x09))
+    if (!ADXL345_Check(ADXL_DATA_FORMAT, ADXL_DATA_FORMAT_CFG))
         return 0;
 
-    if (!ADXL345_Check(ADXL_BW_RATE, 0x0B))
+    if (!ADXL345_Check(ADXL_BW_RATE, ADXL_BW_RATE_CFG))
         return 0;
 
     if (!ADXL345_Check(ADXL_POWER_CTL, 0x00))
@@ -659,9 +799,9 @@ static uint8_t ADXL345_ReadXYZ(
         ((uint16_t)d[5] << 8) | d[4]
     );
 
-    if (*x < -1024 || *x > 1023 ||
-        *y < -1024 || *y > 1023 ||
-        *z < -1024 || *z > 1023)
+    if (*x < ADXL_MIN_COUNT || *x > ADXL_MAX_COUNT ||
+        *y < ADXL_MIN_COUNT || *y > ADXL_MAX_COUNT ||
+        *z < ADXL_MIN_COUNT || *z > ADXL_MAX_COUNT)
     {
         UART_Print("STATUS: INVALID XYZ SAMPLE\r\n");
         return 0;
@@ -676,18 +816,21 @@ static uint8_t ADXL345_Capture(void)
     uint8_t entries;
     uint32_t start;
     uint32_t elapsed;
+    uint32_t first_sample_tick = 0;
+    uint32_t last_sample_tick = 0;
 
     char msg[80];
 
     captured_samples = 0;
+    capture_elapsed_ms = 0;
 
     if (!ADXL345_Check(ADXL_DEVID, 0xE5))
         return 0;
 
-    if (!ADXL345_Check(ADXL_DATA_FORMAT, 0x09))
+    if (!ADXL345_Check(ADXL_DATA_FORMAT, ADXL_DATA_FORMAT_CFG))
         return 0;
 
-    if (!ADXL345_Check(ADXL_BW_RATE, 0x0B))
+    if (!ADXL345_Check(ADXL_BW_RATE, ADXL_BW_RATE_CFG))
         return 0;
 
     if (!ADXL345_Write(ADXL_POWER_CTL, 0x00))
@@ -696,10 +839,10 @@ static uint8_t ADXL345_Capture(void)
     if (!ADXL345_Write(ADXL_FIFO_CTL, 0x00))
         return 0;
 
-    if (!ADXL345_Write(ADXL_FIFO_CTL, 0x90))
+    if (!ADXL345_Write(ADXL_FIFO_CTL, ADXL_FIFO_CFG))
         return 0;
 
-    if (!ADXL345_Check(ADXL_FIFO_CTL, 0x90))
+    if (!ADXL345_Check(ADXL_FIFO_CTL, ADXL_FIFO_CFG))
         return 0;
 
     if (!ADXL345_Write(ADXL_POWER_CTL, 0x08))
@@ -727,7 +870,9 @@ static uint8_t ADXL345_Capture(void)
 
         entries = status & 0x3FU;
 
-        if (entries >= 32U)
+        /* Stream mode overwrites old data when the 32-entry FIFO is full.
+         * Full does not prove overrun, but reject the window conservatively. */
+        if (entries >= ADXL_FIFO_CAPACITY)
         {
             UART_Print("STATUS: FIFO FULL OR INVALID\r\n");
             return 0;
@@ -758,35 +903,41 @@ static uint8_t ADXL345_Capture(void)
                 return 0;
             }
 
-            if (buffer_x[captured_samples] <= -1024 || buffer_x[captured_samples] >= 1023 ||
-                buffer_y[captured_samples] <= -1024 || buffer_y[captured_samples] >= 1023 ||
-                buffer_z[captured_samples] <= -1024 || buffer_z[captured_samples] >= 1023) {
+            if (buffer_x[captured_samples] <= ADXL_MIN_COUNT || buffer_x[captured_samples] >= ADXL_MAX_COUNT ||
+                buffer_y[captured_samples] <= ADXL_MIN_COUNT || buffer_y[captured_samples] >= ADXL_MAX_COUNT ||
+                buffer_z[captured_samples] <= ADXL_MIN_COUNT || buffer_z[captured_samples] >= ADXL_MAX_COUNT) {
                 UART_Print("STATUS: POSSIBLE SENSOR CLIPPING\r\n");
                 return 0;
             }
+            /* Timestamp actual first/last sample reads. FIFO batching and
+             * millisecond tick resolution make this an ODR estimate. */
+            last_sample_tick = HAL_GetTick();
+            if (captured_samples == 0U)
+                first_sample_tick = last_sample_tick;
             captured_samples++;
             entries--;
         }
     }
 
     elapsed = HAL_GetTick() - start;
+    capture_elapsed_ms = last_sample_tick - first_sample_tick;
 
     if (!ADXL345_Check(ADXL_DEVID, 0xE5))
         return 0;
 
-    if (!ADXL345_Check(ADXL_DATA_FORMAT, 0x09))
+    if (!ADXL345_Check(ADXL_DATA_FORMAT, ADXL_DATA_FORMAT_CFG))
         return 0;
 
-    if (!ADXL345_Check(ADXL_BW_RATE, 0x0B))
+    if (!ADXL345_Check(ADXL_BW_RATE, ADXL_BW_RATE_CFG))
         return 0;
 
     if (!ADXL345_Check(ADXL_POWER_CTL, 0x08))
         return 0;
 
-    if (!ADXL345_Check(ADXL_FIFO_CTL, 0x90))
+    if (!ADXL345_Check(ADXL_FIFO_CTL, ADXL_FIFO_CFG))
         return 0;
 
-    if (elapsed < 1200U || elapsed > 1350U)
+    if (elapsed < 1200U || elapsed > 1350U || capture_elapsed_ms == 0U)
     {
         UART_Print("STATUS: INVALID SAMPLE TIME\r\n");
         return 0;
@@ -799,6 +950,9 @@ static uint8_t ADXL345_Capture(void)
     );
 
     UART_Print(msg);
+    snprintf(msg, sizeof(msg), "STATUS: SAMPLE SPAN=%lu MS\r\n",
+             (unsigned long)capture_elapsed_ms);
+    UART_Print(msg);
 
     return 1;
 }
@@ -806,6 +960,11 @@ static uint8_t ADXL345_Capture(void)
 static uint8_t Capture_Window(void)
 {
     uint8_t result = ADXL345_Capture();
+
+    /* If a transaction failed, restore SPI before attempting standby. */
+    Safety_Check();
+    if (spi_transfer_failed && !SPI1_Recover())
+        return 0;
 
     uint8_t cleanup =
         ADXL345_Write(ADXL_POWER_CTL, 0x00);
@@ -875,16 +1034,6 @@ static void DSP_Init(void)
     {
         Error_Handler();
     }
-
-    for (uint16_t i = 0; i < SAMPLE_COUNT; i++)
-    {
-        hann_window[i] =
-            0.5f *
-            (1.0f - cosf(
-                6.28318530718f * i /
-                (SAMPLE_COUNT - 1U)
-            ));
-    }
 }
 
 static float Calculate_RMS(void)
@@ -940,6 +1089,10 @@ static void FFT_ProcessAxis(const int16_t *axis)
         0
     );
 
+    /* One-sided spectrum: interior bins represent +/- frequencies;
+     * DC (ignored) and Nyquist have no negative-frequency partner.
+     * Divide by N^2; this is windowed power, not calibrated PSD. */
+    const float scale = 1.0f / ((float)SAMPLE_COUNT * SAMPLE_COUNT);
     for (uint16_t k = 1;
          k < SAMPLE_COUNT / 2U;
          k++)
@@ -950,10 +1103,10 @@ static void FFT_ProcessAxis(const int16_t *axis)
             fft_output[2U * k + 1U];
 
         fft_power[k] +=
-            real * real + imag * imag;
+            2.0f * scale * (real * real + imag * imag);
     }
     /* CMSIS fast RFFT packs the Nyquist value in output[1]. */
-    fft_power[SAMPLE_COUNT / 2U] += fft_output[1] * fft_output[1];
+    fft_power[SAMPLE_COUNT / 2U] += scale * fft_output[1] * fft_output[1];
 }
 
 static float Calculate_FFT(void)
@@ -979,68 +1132,89 @@ static float Calculate_FFT(void)
         }
     }
 
-    return ((float)peak_bin * SAMPLE_RATE) /
-        SAMPLE_COUNT;
+    if (capture_elapsed_ms == 0U)
+        return 0.0f;
+
+    /* Estimate effective ODR from 255 sample intervals. A DRDY/timer
+     * timestamp would be more accurate than polling FIFO reads. */
+    float effective_rate = ((float)(SAMPLE_COUNT - 1U) * 1000.0f) /
+                           (float)capture_elapsed_ms;
+    return (float)peak_bin * effective_rate / SAMPLE_COUNT;
 }
 
 /* ================= AI INPUT ================= */
 
 static void Fill_AI_Buffer(void)
 {
-    for (uint16_t i = 0; i < SAMPLE_COUNT; i++)
-    {
-        input_signal[3U * i] =
-            (float)buffer_x[i];
-
-        input_signal[3U * i + 1U] =
-            (float)buffer_y[i];
-
-        input_signal[3U * i + 2U] =
-            (float)buffer_z[i];
+    float mx = 0.0f, my = 0.0f, mz = 0.0f;
+#if AI_DETREND_DC
+    for (uint16_t i = 0; i < SAMPLE_COUNT; i++) {
+        mx += buffer_x[i];
+        my += buffer_y[i];
+        mz += buffer_z[i];
+    }
+    mx /= SAMPLE_COUNT;
+    my /= SAMPLE_COUNT;
+    mz /= SAMPLE_COUNT;
+#endif
+    for (uint16_t i = 0; i < SAMPLE_COUNT; i++) {
+        input_signal[3U * i] = (float)buffer_x[i] - mx;
+        input_signal[3U * i + 1U] = (float)buffer_y[i] - my;
+        input_signal[3U * i + 2U] = (float)buffer_z[i] - mz;
     }
 }
 
 static uint8_t NanoEdge_SendBuffer(void)
 {
-    size_t pos = 0;
+    /* NanoEdge expects ONE line of 768 comma-separated raw XYZ values
+     * per window. Stream one triplet at a time, not 256 separate lines. */
+    char row[32];
 
-    if (captured_samples != SAMPLE_COUNT)
+    if (captured_samples != SAMPLE_COUNT || Safety_Check())
         return 0;
 
-    for (uint16_t i = 0; i < SAMPLE_COUNT; i++)
-    {
-        int n = snprintf(
-            csv + pos,
-            sizeof(csv) - pos,
-            "%s%d,%d,%d",
-            i ? "," : "",
-            (int)buffer_x[i],
-            (int)buffer_y[i],
-            (int)buffer_z[i]
-        );
+    for (uint16_t i = 0; i < SAMPLE_COUNT; i++) {
+        int n = snprintf(row, sizeof(row), "%s%d,%d,%d",
+                         i ? "," : "", (int)buffer_x[i],
+                         (int)buffer_y[i], (int)buffer_z[i]);
 
-        if (n < 0 ||
-            (size_t)n >= sizeof(csv) - pos)
+        if (n < 0 || (size_t)n >= sizeof(row) ||
+            !UART_Write(row, (uint16_t)n)) {
+            /* Try to terminate the partial line. Never mark it SAVED. */
+            UART_Print("\r\n");
+            UART_Print("STATUS: CSV TRANSMISSION FAILED\r\n");
             return 0;
+        }
 
-        pos += n;
+        /* Q stops the motor at the next poll after this chunk, but finish
+         * the already captured CSV line to avoid corrupting the dataset.
+         * Safety_Check never transmits diagnostic text mid-line. */
+        Safety_Check();
     }
-
-    if (pos + 2U >= sizeof(csv))
+    if (!UART_Write("\r\n", 2U)) {
+        UART_Print("\r\n");
+        UART_Print("STATUS: CSV TRANSMISSION FAILED\r\n");
         return 0;
-
-    csv[pos++] = '\r';
-    csv[pos++] = '\n';
-
-    return HAL_UART_Transmit(
-        &huart2,
-        (uint8_t *)csv,
-        (uint16_t)pos,
-        800
-    ) == HAL_OK;
+    }
+    return 1;
 }
 
 /* ================= UART RESULTS ================= */
+
+static void Print_RMS_Units(float rms_lsb)
+{
+    char msg[100];
+    uint32_t raw100 = (uint32_t)(rms_lsb * 100.0f + 0.5f);
+    uint32_t g1000 = (uint32_t)(rms_lsb * ADXL_G_PER_LSB * 1000.0f + 0.5f);
+    uint32_t ms21000 = (uint32_t)(rms_lsb * ADXL_G_PER_LSB *
+                                  STANDARD_GRAVITY * 1000.0f + 0.5f);
+    snprintf(msg, sizeof(msg),
+             "RMS UNITS: %lu.%02lu LSB | %lu.%03lu g | %lu.%03lu m/s^2\r\n",
+             (unsigned long)(raw100 / 100U), (unsigned long)(raw100 % 100U),
+             (unsigned long)(g1000 / 1000U), (unsigned long)(g1000 % 1000U),
+             (unsigned long)(ms21000 / 1000U), (unsigned long)(ms21000 % 1000U));
+    UART_Print(msg);
+}
 
 static void Print_Metrics(const char *status)
 {
@@ -1102,6 +1276,7 @@ static void Print_Metrics(const char *status)
     );
 
     UART_Print(msg);
+    Print_RMS_Units((float)metrics.rms100 / 100.0f);
 }
 
 /* ================= OLED TEST ================= */
@@ -1177,24 +1352,49 @@ static void Sensor_Test(void)
 
 static bool Safety_Check(void)
 {
-    if (!session_active) return false;
-    uint32_t now = HAL_GetTick();
-    if (now - session_start >= MAX_RUN_TIME) stop_requested = true;
+    if (!session_active)
+        return false;
 
-    if (!stop_requested && now - last_stop_poll >= 10U) {
-        last_stop_poll = now;
-        uint8_t command;
-        if (HAL_UART_Receive(&huart2, &command, 1, 1) == HAL_OK) {
-            if (command == 'Q') stop_requested = true;
-        } else {
-            __HAL_UART_CLEAR_OREFLAG(&huart2);
-            __HAL_UART_CLEAR_NEFLAG(&huart2);
-            __HAL_UART_CLEAR_FEFLAG(&huart2);
-        }
+    if (HAL_GetTick() - session_start >= session_timeout_ms)
+        stop_requested = true;
+
+    uint32_t previous_rx_errors = uart_rx_errors;
+    uint8_t command;
+    /* Bound the drain so a flooded serial input cannot starve the motor. */
+    for (uint8_t i = 0; i < 8U; i++) {
+        if (!UART_TryRead(&command))
+            break;
+        if (command == 'Q' || command == 'q')
+            stop_requested = true;
+        else if (command != '\r' && command != '\n')
+            busy_commands++;
     }
 
-    if (stop_requested) Motor_Stop();
+    /* A serial error may have lost a stop byte: fail safe. */
+    if (uart_rx_errors != previous_rx_errors)
+        stop_requested = true;
+
+    if (stop_requested)
+        Motor_Stop();
     return stop_requested;
+}
+
+static void Session_Begin(uint32_t timeout_ms)
+{
+    session_start = HAL_GetTick();
+    session_timeout_ms = timeout_ms;
+    stop_requested = false;
+    busy_commands = 0;
+    session_active = true;
+}
+
+static void Session_End(void)
+{
+    Motor_Stop();
+    /* Drain a final pending byte as BUSY, not as a new motor command. */
+    Safety_Check();
+    session_active = false;
+    UART_ReportErrors();
 }
 
 static bool Wait_Checked(uint32_t ms)
@@ -1232,6 +1432,12 @@ static void Run_Session(char mode)
     stop_requested = false;
 
     memset(&metrics, 0, sizeof(metrics));
+
+    if (mode != 'L' && mode != 'R' && mode != 'S' && mode != 'M' &&
+        mode != 'A' && mode != 'B' && mode != 'C') {
+        UART_Print("STATUS: UNKNOWN SESSION MODE\r\n");
+        return;
+    }
 
     csv_mode =
         mode == 'B' ||
@@ -1286,8 +1492,14 @@ static void Run_Session(char mode)
         UART_Print("AI: DETECTION START\r\n");
     }
 
+    /* 15 retry attempts shared by the session; the time budget scales with
+     * the target and includes capture, recovery and reporting overhead. */
+    const uint16_t attempt_limit = target + MAX_RETRIES;
+    Session_Begin(SESSION_SETUP_MS + (uint32_t)attempt_limit * WINDOW_BUDGET_MS);
+
     if (!ADXL345_Init())
     {
+        Session_End();
         UART_Print("STATUS: SENSOR INIT FAILED\r\n");
 
         if (mode == 'B')
@@ -1296,22 +1508,21 @@ static void Run_Session(char mode)
         return;
     }
 
-    if (!oled_ready)
+    if (!Safety_Check() && !oled_ready)
         OLED_Init();
 
     OLED_Clear();
     OLED_Print(0, "MOTOR EDGE AI");
     OLED_Print(3, "STABILIZING");
 
-    OLED_Update();
+    if (!Safety_Check()) {
+        OLED_Update();
+        Safety_Check();
+    }
 
     RPM_Reset();
 
-    session_start = HAL_GetTick();
-    last_stop_poll = session_start - 10U;
-    session_active = true;
-
-    if (motor_on)
+    if (motor_on && !stop_requested)
     {
         UART_Print("STATUS: MOTOR ON\r\n");
         if (!Motor_Run()) stop_requested = true;
@@ -1327,9 +1538,9 @@ static void Run_Session(char mode)
 
     if (!stop_requested && !Wait_Checked(SETTLE_TIME)) stop_requested = true;
 
-    UART_Print("STATUS: CAPTURE START\r\n");
+    if (!Safety_Check()) UART_Print("STATUS: CAPTURE START\r\n");
 
-    while (valid < target && attempts < MAX_ATTEMPTS && errors < MAX_ERRORS)
+    while (valid < target && attempts < attempt_limit && errors < MAX_ERRORS)
     {
         if (Safety_Check()) break;
 
@@ -1407,7 +1618,7 @@ static void Run_Session(char mode)
         metrics.rms100 =
             (uint32_t)(rms * 100.0f + 0.5f);
 
-        metrics.fft_valid = rms >= 5.0f;
+        metrics.fft_valid = rms >= 5.0f && capture_elapsed_ms != 0U;
 
         if (metrics.fft_valid)
         {
@@ -1423,6 +1634,7 @@ static void Run_Session(char mode)
             metrics.freq100 = 0;
         }
 
+        if (Safety_Check()) break;
         Fill_AI_Buffer();
 
         if (mode == 'L')
@@ -1435,7 +1647,9 @@ static void Run_Session(char mode)
                     "AI: CHECK MOTOR RPM AND VIBRATION\r\n"
                 );
 
-                if (quiet_windows >= 3U)
+                metrics.ai_valid = false;
+                OLED_Show("AI LEARNING", "CHECK RPM/VIBRATION", valid, target);
+                if (!Wait_Checked(100) || quiet_windows >= 3U)
                     break;
 
                 continue;
@@ -1538,8 +1752,7 @@ static void Run_Session(char mode)
         if (!Wait_Checked(100)) break;
     }
 
-    Motor_Stop();
-    session_active = false;
+    Session_End();
     if (stop_requested) UART_Print("STATUS: SESSION STOPPED OR TIME LIMIT\r\n");
 
     HAL_GPIO_WritePin(
@@ -1655,7 +1868,7 @@ int main(void)
     UART_Print("R = RUNNING TEST\r\n");
     UART_Print("S = STOPPED TEST\r\n");
     UART_Print("M = MONITORING\r\n");
-    UART_Print("Q = STOP SESSION\r\n");
+    UART_Print("Q/q = STOP SESSION\r\n");
     UART_Print("T = SENSOR TEST\r\n");
     UART_Print("O = OLED TEST\r\n");
     UART_Print("P = RPM SENSOR TEST\r\n");
@@ -1665,16 +1878,11 @@ int main(void)
 
     while (1)
     {
-        if (HAL_UART_Receive(
-                &huart2,
-                &command,
-                1,
-                100) != HAL_OK)
-        {
-            __HAL_UART_CLEAR_OREFLAG(&huart2);
-            __HAL_UART_CLEAR_NEFLAG(&huart2);
-            __HAL_UART_CLEAR_FEFLAG(&huart2);
-
+        uint32_t previous_errors = uart_rx_errors;
+        if (!UART_TryRead(&command)) {
+            if (uart_rx_errors != previous_errors)
+                UART_ReportErrors();
+            HAL_Delay(1);
             continue;
         }
 
@@ -1700,27 +1908,37 @@ int main(void)
         {
             Motor_Stop();
             RPM_Reset();
+            UART_Print("RPM SENSOR TEST: 10 SECONDS; Q TO STOP\r\n");
 
-            UART_Print(
-                "RPM SENSOR TEST: 10 SECONDS\r\n"
-            );
-
-            for (uint8_t i = 0; i < 10U; i++)
-            {
-                char msg[60];
-
-                HAL_Delay(1000);
+            /* Allow all ten one-second observations plus reporting time. */
+            Session_Begin(RPM_TEST_MS + 2000U);
+            for (uint8_t i = 0; i < 10U; i++) {
+                char msg[80];
+                if (!Wait_Checked(1000U))
+                    break;
 
                 RPM_Read();
-
-                snprintf(
-                    msg, sizeof(msg),
-                    "SENSOR PULSES:%lu\r\n",
-                    (unsigned long)metrics.pulses
-                );
-
+                if (metrics.rpm_valid)
+                    snprintf(msg, sizeof(msg), "SENSOR PULSES:%lu RPM:%lu\r\n",
+                             (unsigned long)metrics.pulses,
+                             (unsigned long)metrics.rpm);
+                else
+                    snprintf(msg, sizeof(msg), "SENSOR PULSES:%lu RPM:NA\r\n",
+                             (unsigned long)metrics.pulses);
                 UART_Print(msg);
+                if (Safety_Check()) break;
             }
+            Session_End();
+            UART_Print("RPM SENSOR TEST: DONE\r\n");
+        }
+        else if (command == 'Q' || command == 'q')
+        {
+            Motor_Stop();
+            UART_Print("STATUS: MOTOR ALREADY STOPPED\r\n");
+        }
+        else if (command != '\r' && command != '\n')
+        {
+            UART_Print("STATUS: UNKNOWN COMMAND\r\n");
         }
     }
 }
@@ -1797,6 +2015,9 @@ static void MX_SPI1_Init(void)
 
     hspi1.Init.NSS = SPI_NSS_SOFT;
 
+    /* Clock code: MSI 4 MHz * 40 / 2 = 80 MHz SYSCLK, APB2 /1.
+     * SPI1 SCK = PCLK2 / 256 = 312.5 kHz, nominal.
+     * TODO: confirm PCLK2 and SCK against the .ioc and hardware. */
     hspi1.Init.BaudRatePrescaler =
         SPI_BAUDRATEPRESCALER_256;
 
@@ -1828,6 +2049,8 @@ static void MX_TIM1_Init(void)
 
     htim1.Instance = TIM1;
 
+    /* APB2 /1: TIM1 clock = 80 MHz (nominal). PSC+1 = 20,
+     * ARR+1 = 4000; PWM = 80 MHz / (20 * 4000) = 1 kHz. */
     htim1.Init.Prescaler = 19;
     htim1.Init.CounterMode = TIM_COUNTERMODE_UP;
     htim1.Init.Period = PWM_COUNTS - 1U;
@@ -1908,6 +2131,8 @@ static void MX_TIM2_Init(void)
 
     htim2.Instance = TIM2;
 
+    /* APB1 /1: TIM2 clock = 80 MHz (nominal).
+     * 80 MHz / (79+1) = 1 MHz, one counter tick = 1 us. */
     htim2.Init.Prescaler = 79;
     htim2.Init.CounterMode = TIM_COUNTERMODE_UP;
     htim2.Init.Period = 0xFFFFFFFFU;
@@ -1946,6 +2171,10 @@ static void MX_TIM2_Init(void)
         TIM_ICSELECTION_DIRECTTI;
 
     input.ICPrescaler = TIM_ICPSC_DIV1;
+    /* Existing ICFilter=8; CKD=DIV1, fDTS=80 MHz:
+     * fSAMPLING=fDTS/8=10 MHz, N=6 consecutive samples (~0.6 us).
+     * ICFilter=15 would be fDTS/32, N=8 (~3.2 us).
+     * Preserve 8 for Phase 1; TODO verify in .ioc and review in Phase 3. */
     input.ICFilter = 8;
 
     if (HAL_TIM_IC_ConfigChannel(
@@ -1988,6 +2217,12 @@ static void MX_I2C1_Init(void)
 
     hi2c1.Instance = I2C1;
 
+    /* PCLK1 = 80 MHz nominal (TODO verify .ioc and measure SCL).
+     * TIMINGR 0x00F12981: PRESC=0, SCLDEL=15, SDADEL=1,
+     * SCLH=0x29 (41), SCLL=0x81 (129); tPRESC=12.5 ns.
+     * Counter-only period = (42+130)*12.5 ns = 2.15 us (~465 kHz).
+     * Actual period additionally includes synchronization, analog filter
+     * and rise/fall delays. Do not claim measured 400 kHz from this value. */
     hi2c1.Init.Timing = 0x00F12981;
 
     hi2c1.Init.OwnAddress1 = 0;
@@ -2023,8 +2258,6 @@ static void MX_I2C1_Init(void)
     if (HAL_I2CEx_ConfigDigitalFilter(
             &hi2c1, 0) != HAL_OK)
         return;
-
-    HAL_GPIO_Init(GPIOB, &gpio);
 
     oled_bus_ok = true;
 
