@@ -14,5 +14,5 @@ jobs:
         run: |
           gcc -std=c11 -Wall -Wextra -Werror -Wshadow -Wconversion \
               -fsanitize=address,undefined \
-              test_motor_math.c -lm -o test_motor_math
+              -Ifirmware tests/test_motor_math.c -lm -o test_motor_math
           ./test_motor_math

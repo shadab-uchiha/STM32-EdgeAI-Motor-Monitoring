@@ -1,0 +1,240 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 720" width="1240" height="720" font-family="'Segoe UI', Arial, Helvetica, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+    </marker>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="110%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.08"/>
+    </filter>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#e2e8f0" stroke-width="0.6"/>
+    </pattern>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1240" height="720" fill="#f8fafc"/>
+  <rect width="1240" height="720" fill="url(#grid)" opacity="0.7"/>
+  <rect x="14" y="14" width="1212" height="692" rx="14" fill="none" stroke="#cbd5e1" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="620" y="48" text-anchor="middle" font-size="22" font-weight="700" fill="#0f172a" letter-spacing="0.4">STM32 EDGE AI MOTOR CONDITION MONITORING</text>
+  <text x="620" y="71" text-anchor="middle" font-size="13.5" font-weight="500" fill="#475569">Hardware Wiring &amp; Signal Architecture — NUCLEO-L432KC (UFQFPN32, 3.3 V Logic)</text>
+
+  <!-- Laptop / Hercules -->
+  <g filter="url(#shadow)">
+    <rect x="520" y="96" width="200" height="58" rx="9" fill="#ffffff" stroke="#334155" stroke-width="1.8"/>
+    <text x="620" y="121" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">PC / Hercules Terminal</text>
+    <text x="620" y="140" text-anchor="middle" font-size="11" fill="#475569">ST-LINK VCP · USART2 · 115200 8N1</text>
+  </g>
+  <!-- USB link -->
+  <line x1="620" y1="154" x2="620" y2="206" stroke="#334155" stroke-width="3.5"/>
+  <text x="632" y="185" font-size="10.5" font-weight="600" fill="#334155">USB Cable</text>
+
+  <!-- NUCLEO-L432KC Center Card -->
+  <g filter="url(#shadow)">
+    <rect x="462" y="206" width="316" height="312" rx="12" fill="#ffffff" stroke="#1e293b" stroke-width="2.2"/>
+    <rect x="462" y="206" width="316" height="44" rx="12" fill="#1e293b"/>
+    <rect x="462" y="236" width="316" height="14" fill="#1e293b"/>
+    <text x="620" y="227" text-anchor="middle" font-size="14" font-weight="700" fill="#ffffff">STM32 NUCLEO-L432KC</text>
+    <text x="620" y="243" text-anchor="middle" font-size="10.5" fill="#cbd5e1">Cortex-M4F @ 80 MHz · 256 KB Flash · 64 KB SRAM</text>
+  </g>
+
+  <!-- Onboard LED note -->
+  <rect x="520" y="476" width="200" height="28" rx="6" fill="#ecfdf5" stroke="#10b981" stroke-width="1"/>
+  <circle cx="536" cy="490" r="5" fill="#10b981"/>
+  <text x="548" y="494" font-size="10.5" font-weight="600" fill="#065f46">LD3 Onboard LED: D13 (PB3)</text>
+
+  <!-- MCU Left Pins (labels inside box) -->
+  <g font-size="11" font-weight="600" fill="#0f172a">
+    <circle cx="462" cy="276" r="4.5" fill="#dc2626"/>
+    <text x="474" y="280">3V3</text>
+    <circle cx="462" cy="306" r="4.5" fill="#0f172a"/>
+    <text x="474" y="310">GND</text>
+    <circle cx="462" cy="336" r="4.5" fill="#eab308"/>
+    <text x="474" y="340">D5 (PB6) · I2C1_SCL</text>
+    <circle cx="462" cy="366" r="4.5" fill="#0284c7"/>
+    <text x="474" y="370">D4 (PB7) · I2C1_SDA</text>
+
+    <circle cx="462" cy="406" r="4.5" fill="#9333ea"/>
+    <text x="474" y="410">D10 (PA11) · SPI CS</text>
+    <circle cx="462" cy="436" r="4.5" fill="#ea580c"/>
+    <text x="474" y="440">A1 (PA1)* · SPI1_SCK</text>
+    <circle cx="462" cy="466" r="4.5" fill="#16a34a"/>
+    <text x="474" y="470">D11 (PB5)* · SPI1_MOSI</text>
+    <circle cx="462" cy="496" r="4.5" fill="#db2777"/>
+    <text x="474" y="500">D12 (PB4)* · SPI1_MISO</text>
+  </g>
+
+  <!-- MCU Right Pins -->
+  <g font-size="11" font-weight="600" fill="#0f172a" text-anchor="end">
+    <circle cx="778" cy="286" r="4.5" fill="#7c3aed"/>
+    <text x="766" y="290">ENA PWM · D9 (PA8)*</text>
+    <circle cx="778" cy="316" r="4.5" fill="#78350f"/>
+    <text x="766" y="320">IN1 DIR · D3 (PB0)</text>
+    <circle cx="778" cy="346" r="4.5" fill="#2563eb"/>
+    <text x="766" y="350">IN2 DIR · D6 (PB1)</text>
+    <circle cx="778" cy="376" r="4.5" fill="#0f172a"/>
+    <text x="766" y="380">GND (Common)</text>
+
+    <circle cx="778" cy="446" r="4.5" fill="#0891b2"/>
+    <text x="766" y="450">TIM2_CH1 IC · A0 (PA0)*</text>
+    <circle cx="778" cy="476" r="4.5" fill="#dc2626"/>
+    <text x="766" y="480">3V3</text>
+    <circle cx="778" cy="506" r="4.5" fill="#0f172a"/>
+    <text x="766" y="510">GND</text>
+  </g>
+
+  <!-- SSD1306 OLED (Top Left) -->
+  <g filter="url(#shadow)">
+    <rect x="44" y="138" width="234" height="178" rx="10" fill="#ffffff" stroke="#0369a1" stroke-width="2"/>
+    <rect x="44" y="138" width="234" height="32" rx="10" fill="#0369a1"/>
+    <rect x="44" y="158" width="234" height="12" fill="#0369a1"/>
+    <text x="161" y="159" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">SSD1306 OLED (I2C · 0x3C)</text>
+    <!-- Simulated screen using REAL logged values -->
+    <rect x="62" y="182" width="136" height="84" rx="4" fill="#0b1220" stroke="#334155" stroke-width="1.2"/>
+    <text x="70" y="198" font-family="Consolas, monospace" font-size="9.5" fill="#7dd3fc">MOTOR CONDITION</text>
+    <text x="70" y="212" font-family="Consolas, monospace" font-size="9.5" fill="#e0f2fe">RPM: 6016</text>
+    <text x="70" y="225" font-family="Consolas, monospace" font-size="9.5" fill="#e0f2fe">RMS: 543.36</text>
+    <text x="70" y="238" font-family="Consolas, monospace" font-size="9.5" fill="#e0f2fe">FFT: 98.44 HZ</text>
+    <text x="70" y="251" font-family="Consolas, monospace" font-size="9.5" fill="#4ade80">AI: 100% NORMAL</text>
+    <text x="130" y="284" text-anchor="middle" font-size="9.5" fill="#64748b">Pull-up resistors on I2C bus</text>
+    <text x="130" y="298" text-anchor="middle" font-size="9.5" fill="#64748b">128×64 · Page Addressing</text>
+    <!-- OLED pins -->
+    <g font-size="10.5" font-weight="700" fill="#0f172a" text-anchor="end">
+      <text x="268" y="198">VCC</text><circle cx="278" cy="194" r="4" fill="#dc2626"/>
+      <text x="268" y="224">GND</text><circle cx="278" cy="220" r="4" fill="#0f172a"/>
+      <text x="268" y="250">SCL</text><circle cx="278" cy="246" r="4" fill="#eab308"/>
+      <text x="268" y="276">SDA</text><circle cx="278" cy="272" r="4" fill="#0284c7"/>
+    </g>
+  </g>
+
+  <!-- ADXL345 (Bottom Left) -->
+  <g filter="url(#shadow)">
+    <rect x="44" y="366" width="234" height="206" rx="10" fill="#ffffff" stroke="#4338ca" stroke-width="2"/>
+    <rect x="44" y="366" width="234" height="32" rx="10" fill="#4338ca"/>
+    <rect x="44" y="386" width="234" height="12" fill="#4338ca"/>
+    <text x="161" y="387" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">ADXL345 Accelerometer (SPI)</text>
+    <text x="138" y="424" text-anchor="middle" font-size="10.5" font-weight="600" fill="#334155">4-Wire SPI Mode 3</text>
+    <text x="138" y="440" text-anchor="middle" font-size="10" fill="#64748b">FULL_RES · ±4g (Lib 67)</text>
+    <text x="138" y="455" text-anchor="middle" font-size="10" fill="#64748b">200 Hz ODR (nom.) · ~204 Hz meas.</text>
+    <rect x="64" y="476" width="132" height="44" rx="6" fill="#eef2ff" stroke="#818cf8" stroke-width="1"/>
+    <text x="130" y="495" text-anchor="middle" font-size="10" font-weight="600" fill="#3730a3">DEVID = 0xE5</text>
+    <text x="130" y="510" text-anchor="middle" font-size="9.5" fill="#4338ca">3.9 mg/LSB · FIFO Stream</text>
+    <text x="138" y="544" text-anchor="middle" font-size="9.5" fill="#64748b">INT1 / INT2: Not connected</text>
+    <text x="138" y="558" text-anchor="middle" font-size="9.5" fill="#64748b">Mounted on DC motor housing</text>
+    <!-- ADXL pins -->
+    <g font-size="10.5" font-weight="700" fill="#0f172a" text-anchor="end">
+      <text x="268" y="416">VCC</text><circle cx="278" cy="412" r="4" fill="#dc2626"/>
+      <text x="268" y="442">GND</text><circle cx="278" cy="438" r="4" fill="#0f172a"/>
+      <text x="268" y="468">CS</text><circle cx="278" cy="464" r="4" fill="#9333ea"/>
+      <text x="268" y="494">SCL/SCLK</text><circle cx="278" cy="490" r="4" fill="#ea580c"/>
+      <text x="268" y="520">SDA/SDI</text><circle cx="278" cy="516" r="4" fill="#16a34a"/>
+      <text x="268" y="546">SDO</text><circle cx="278" cy="542" r="4" fill="#db2777"/>
+    </g>
+  </g>
+
+  <!-- Left Side Clean Orthogonal Wires -->
+  <!-- 3V3 bus (red) -->
+  <polyline points="462,276 312,276 312,194 278,194" fill="none" stroke="#dc2626" stroke-width="2.2"/>
+  <polyline points="312,276 312,412 278,412" fill="none" stroke="#dc2626" stroke-width="2.2"/>
+  <circle cx="312" cy="276" r="3.5" fill="#dc2626"/>
+
+  <!-- GND bus (black) -->
+  <polyline points="462,306 326,306 326,220 278,220" fill="none" stroke="#0f172a" stroke-width="2.2"/>
+  <polyline points="326,306 326,438 278,438" fill="none" stroke="#0f172a" stroke-width="2.2"/>
+  <circle cx="326" cy="306" r="3.5" fill="#0f172a"/>
+
+  <!-- I2C SCL (amber) & SDA (blue) -->
+  <polyline points="462,336 346,336 346,246 278,246" fill="none" stroke="#eab308" stroke-width="2.3"/>
+  <polyline points="462,366 360,366 360,272 278,272" fill="none" stroke="#0284c7" stroke-width="2.3"/>
+
+  <!-- SPI CS, SCK, MOSI, MISO -->
+  <polyline points="462,406 378,406 378,464 278,464" fill="none" stroke="#9333ea" stroke-width="2.3"/>
+  <polyline points="462,436 392,436 392,490 278,490" fill="none" stroke="#ea580c" stroke-width="2.3"/>
+  <polyline points="462,466 406,466 406,516 278,516" fill="none" stroke="#16a34a" stroke-width="2.3"/>
+  <polyline points="462,496 420,496 420,542 278,542" fill="none" stroke="#db2777" stroke-width="2.3"/>
+
+  <!-- L298N Motor Driver (Top Right) -->
+  <g filter="url(#shadow)">
+    <rect x="866" y="138" width="212" height="224" rx="10" fill="#ffffff" stroke="#b91c1c" stroke-width="2"/>
+    <rect x="866" y="138" width="212" height="32" rx="10" fill="#b91c1c"/>
+    <rect x="866" y="158" width="212" height="12" fill="#b91c1c"/>
+    <text x="972" y="159" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">L298N Motor Driver</text>
+    <g font-size="10.5" font-weight="700" fill="#0f172a">
+      <circle cx="866" cy="196" r="4" fill="#7c3aed"/><text x="876" y="200">ENA (remove jumper)</text>
+      <circle cx="866" cy="224" r="4" fill="#78350f"/><text x="876" y="228">IN1 (Direction)</text>
+      <circle cx="866" cy="252" r="4" fill="#2563eb"/><text x="876" y="256">IN2 (Direction)</text>
+      <circle cx="866" cy="280" r="4" fill="#0f172a"/><text x="876" y="284">GND (Common)</text>
+      <circle cx="866" cy="316" r="4" fill="#dc2626"/><text x="876" y="320">VS (Motor Supply +)</text>
+    </g>
+    <g font-size="10.5" font-weight="700" fill="#0f172a" text-anchor="end">
+      <text x="1068" y="216">OUT1</text><circle cx="1078" cy="212" r="4" fill="#b91c1c"/>
+      <text x="1068" y="244">OUT2</text><circle cx="1078" cy="240" r="4" fill="#334155"/>
+    </g>
+    <text x="972" y="346" text-anchor="middle" font-size="9.5" fill="#64748b">OUT3 / OUT4 unused</text>
+  </g>
+
+  <!-- Right Top Clean Wires (MCU <-> L298N) -->
+  <polyline points="778,286 814,286 814,196 866,196" fill="none" stroke="#7c3aed" stroke-width="2.3"/>
+  <polyline points="778,316 826,316 826,224 866,224" fill="none" stroke="#78350f" stroke-width="2.3"/>
+  <polyline points="778,346 838,346 838,252 866,252" fill="none" stroke="#2563eb" stroke-width="2.3"/>
+  <polyline points="778,376 850,376 850,280 866,280" fill="none" stroke="#0f172a" stroke-width="2.3"/>
+
+  <!-- DC Motor -->
+  <g filter="url(#shadow)">
+    <rect x="1114" y="182" width="96" height="92" rx="10" fill="#ffffff" stroke="#475569" stroke-width="2"/>
+    <circle cx="1162" cy="222" r="24" fill="#e2e8f0" stroke="#334155" stroke-width="1.8"/>
+    <text x="1162" y="226" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0f172a">DC</text>
+    <text x="1162" y="264" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0f172a">DC Motor</text>
+  </g>
+  <line x1="1078" y1="212" x2="1114" y2="212" stroke="#b91c1c" stroke-width="2.4"/>
+  <line x1="1078" y1="240" x2="1114" y2="240" stroke="#334155" stroke-width="2.4"/>
+
+  <!-- Reflective disk + optical sense dashed line -->
+  <ellipse cx="1162" cy="306" rx="22" ry="7" fill="#cbd5e1" stroke="#334155" stroke-width="1.2"/>
+  <line x1="1162" y1="274" x2="1162" y2="299" stroke="#475569" stroke-width="2"/>
+  <text x="1162" y="328" text-anchor="middle" font-size="9.5" fill="#475569">1 PPR mark</text>
+  <path d="M 1162 336 L 1162 472 L 1078 472" fill="none" stroke="#0891b2" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+  <text x="1154" y="408" text-anchor="end" font-size="9.5" font-weight="600" fill="#0e7490">IR reflection</text>
+
+  <!-- External Motor Supply -->
+  <g filter="url(#shadow)">
+    <rect x="866" y="388" width="212" height="52" rx="8" fill="#fff7ed" stroke="#c2410c" stroke-width="1.6"/>
+    <text x="972" y="410" text-anchor="middle" font-size="11.5" font-weight="700" fill="#9a3412">External Motor Supply (+)</text>
+    <text x="972" y="427" text-anchor="middle" font-size="9.5" fill="#9a3412">Match motor rating (common GND)</text>
+  </g>
+  <polyline points="866,404 850,404 850,316 866,316" fill="none" stroke="#dc2626" stroke-width="2.2"/>
+  <polyline points="866,426 838,426 838,376 850,376" fill="none" stroke="#0f172a" stroke-width="2.2"/>
+  <circle cx="850" cy="376" r="3.5" fill="#0f172a"/>
+
+  <!-- TCRT5000 Optical RPM Sensor (Bottom Right) -->
+  <g filter="url(#shadow)">
+    <rect x="866" y="462" width="212" height="110" rx="10" fill="#ffffff" stroke="#0e7490" stroke-width="2"/>
+    <rect x="866" y="462" width="212" height="32" rx="10" fill="#0e7490"/>
+    <rect x="866" y="482" width="212" height="12" fill="#0e7490"/>
+    <text x="972" y="483" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">TCRT5000 RPM Sensor</text>
+    <g font-size="10.5" font-weight="700" fill="#0f172a">
+      <circle cx="866" cy="512" r="4" fill="#0891b2"/><text x="876" y="516">DO / OUT (Pulse)</text>
+      <circle cx="866" cy="536" r="4" fill="#dc2626"/><text x="876" y="540">VCC (3.3 V*)</text>
+      <circle cx="866" cy="560" r="4" fill="#0f172a"/><text x="876" y="564">GND</text>
+    </g>
+    <text x="1068" y="558" text-anchor="end" font-size="9.5" fill="#64748b">1 MHz IC · 3.5 ms min</text>
+  </g>
+
+  <!-- Right Bottom Wires (MCU <-> TCRT5000) -->
+  <polyline points="778,446 822,446 822,512 866,512" fill="none" stroke="#0891b2" stroke-width="2.3"/>
+  <polyline points="778,476 808,476 808,536 866,536" fill="none" stroke="#dc2626" stroke-width="2.2"/>
+  <polyline points="778,506 794,506 794,560 866,560" fill="none" stroke="#0f172a" stroke-width="2.2"/>
+
+  <!-- Vibration dashed link (Motor -> bottom -> ADXL345) -->
+  <path d="M 1138 274 L 1138 602 L 161 602 L 161 572" fill="none" stroke="#64748b" stroke-width="1.6" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+  <rect x="525" y="591" width="190" height="20" rx="10" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="620" y="605" text-anchor="middle" font-size="10" font-weight="600" fill="#475569">Mechanical vibration coupling</text>
+
+  <!-- Legend / Verification Footer -->
+  <rect x="44" y="626" width="1152" height="62" rx="9" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="62" y="649" font-size="11" font-weight="700" fill="#0f172a">Pin verification note:</text>
+  <text x="195" y="649" font-size="10.8" fill="#334155">PA11 (CS), PB0 (IN1), PB1 (IN2), PB6 (SCL), PB7 (SDA), PB3 (LD3), and USART2 are confirmed directly in firmware/main.c.</text>
+  <text x="62" y="670" font-size="10.8" fill="#475569">*PA0 (TIM2_CH1), PA1 (SPI1_SCK), PB4 (SPI1_MISO), PB5 (SPI1_MOSI), PA8 (TIM1_CH1), and supply voltages (3.3 V TCRT5000 / motor supply) are valid NUCLEO-L432KC</text>
+  <text x="62" y="683" font-size="10.8" fill="#475569">assignments from the original wiring sketch — confirm against your STM32CubeMX .ioc before powering hardware. Never feed 5 V into a non-5V-tolerant pin.</text>
+</svg>
