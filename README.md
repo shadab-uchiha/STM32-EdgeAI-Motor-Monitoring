@@ -39,7 +39,7 @@ make CUBE=/path/to/STM32Cube_FW_L4_V1.18.2 NEAI=/path/to/libneai.a
 
 The target build requires Arm GCC with newlib, GNU Make, STM32CubeL4 V1.18.2 (including CMSIS-DSP), and the matching GNU Arm hard-float NanoEdge Library 67 export. Use a Cube package path without spaces. The Library ID is in [NanoEdgeAI.h](nanoedge/NanoEdgeAI.h). Obtain the archive from the matching Studio export. Retraining can generate a different model. The build produces `build/motor.elf`, `.bin` and `.map`. Public CI runs host tests without the proprietary archive.
 
-The [board directory](board) contains the recovered CubeMX configuration and startup support for this motor project. TIM6 supplies the HAL tick and TIM2 handles optical capture. The [DSP implementation](firmware/vibration_dsp.c) uses CMSIS-DSP on target. Its host test substitutes a direct DFT for the transform and checks the production windowing, power accumulation, peak selection and RMS against NumPy. The simulation covers aliasing, clipping-shaped input and non-integer bins. Sensor saturation rejection requires separate acquisition checks.
+The [board directory](board) contains the board support files (MSP, interrupts, HAL config, linker script, and timebase) for this motor project. TIM6 supplies the HAL tick and TIM2 handles optical capture. The [DSP implementation](firmware/vibration_dsp.c) uses CMSIS-DSP on target. Its host test substitutes a direct DFT for the transform and checks the production windowing, power accumulation, peak selection and RMS against NumPy. The simulation covers aliasing, clipping-shaped input and non-integer bins. Sensor saturation rejection requires separate acquisition checks.
 
 ## Connections
 

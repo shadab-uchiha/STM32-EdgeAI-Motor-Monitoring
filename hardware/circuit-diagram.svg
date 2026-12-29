@@ -236,6 +236,6 @@
   <rect x="44" y="622" width="1152" height="72" rx="9" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
   <text x="62" y="644" font-size="11" font-weight="700" fill="#0f172a">Pin verification note:</text>
   <text x="195" y="644" font-size="10.8" fill="#334155">PA11 (CS), PB0 (IN1), PB1 (IN2), PB6 (SCL), PB7 (SDA), PB3 (LD3), and USART2 (PA2/PA15) match platform.c, main.c, and hal_msp.c.</text>
-  <text x="62" y="665" font-size="10.6" fill="#475569">PA0 (TIM2_CH1), PA1 (SPI1_SCK), PB4 (SPI1_MISO), PB5 (SPI1_MOSI), and PA8 (TIM1_CH1) match board/stm32l4xx_hal_msp.c and board/Motor_Condition_Monitoring.ioc.</text>
-  <text x="62" y="681" font-size="10.6" fill="#475569">*Supply voltages (3.3 V TCRT5000 / motor supply) are not in the .ioc — confirm wiring before powering hardware. Never feed 5 V into a non-5V-tolerant pin.</text>
+  <text x="62" y="665" font-size="10.6" fill="#475569">PA0 (TIM2_CH1), PA1 (SPI1_SCK), PB4 (SPI1_MISO), PB5 (SPI1_MOSI), and PA8 (TIM1_CH1) match board/stm32l4xx_hal_msp.c.</text>
+  <text x="62" y="681" font-size="10.6" fill="#475569">*Supply voltages (3.3 V TCRT5000 / motor supply) must be verified in hardware wiring before powering the board. Never feed 5 V into a non-5V-tolerant pin.</text>
 </svg>
