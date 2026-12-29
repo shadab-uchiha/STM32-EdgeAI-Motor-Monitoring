@@ -1,116 +1,63 @@
-# STM32 Edge AI Motor Monitoring
+# STM32 Edge AI motor monitoring
 
-Real-time DC motor condition monitoring on an **STM32L432KC (Nucleo-L432KC)** combining SPI vibration acquisition (**ADXL345**), hardware timer optical RPM sensing (**TCRT5000**), **CMSIS-DSP** RMS/FFT analysis, and on-device **ST NanoEdge AI Studio** anomaly detection (Library 67, IPCA).
+A NUCLEO-L432KC measures DC motor vibration and optical RPM. The firmware learns running vibration with NanoEdge Library 67 and compares subsequent 256-sample windows with that baseline.
 
-> **Verification status:** Bench photos, video and UART log were recorded on tag [`v1.0-bench`](https://github.com/shadab-uchiha/STM32-EdgeAI-Motor-Monitoring/tree/v1.0-bench). Later commits add fixes and unit tests and have not been re-tested on hardware, which has since been dismantled.
+[![Motor bench demonstration](media/demo/demo-poster.jpg)](media/demo/motor-demo.mp4)
 
-<p align="center">
-  <img src="media/photos/prototype.webp" width="380" alt="STM32 motor monitoring prototype">&nbsp;&nbsp;
-  <img src="media/photos/oled-monitoring.webp" width="340" alt="OLED displaying live motor metrics">
-</p>
+The [bench tag](https://github.com/shadab-uchiha/STM32-EdgeAI-Motor-Monitoring/tree/v1.0-bench) identifies the recorded prototype. The revised firmware links with the real Library 67 archive. The host tests use synthetic signals. The revised binary has not run on the bench.
 
----
+```mermaid
+flowchart LR
+    ADXL345 --> FIFO --> XYZ[256 XYZ samples]
+    XYZ --> RMS[Remove axis means and calculate RMS]
+    XYZ --> FFT[Hann window and three real FFTs]
+    XYZ --> AI[Interleaved raw XYZ to Library 67]
+    Optical --> TIM2 --> RPM[Reject short intervals and take median]
+    AI --> Report[UART and OLED]
+    RPM --> Report
+    FFT --> Report
+    RMS --> Report
+```
 
-## Live Demo Video
+At 200 Hz nominal, FFT bins are 0.78125 Hz apart and Nyquist is 100 Hz. The firmware estimates the effective sample rate from capture duration. At 6,230 RPM the shaft turns at 103.8 Hz, so a spectrum from this setup cannot establish the true shaft frequency by itself. Capture duration does not measure individual sample jitter.
 
-Click the preview below to open or download the 90-second bench demo ([`media/demo/motor-demo.mp4`](media/demo/motor-demo.mp4) — recorded on [`v1.0-bench`](https://github.com/shadab-uchiha/STM32-EdgeAI-Motor-Monitoring/tree/v1.0-bench): live learning `L`, running test `R`, and stopped anomaly test `S` across a separate hardware run):
+## Verification
 
-[![Click to view motor monitoring demo video](media/demo/demo-poster.jpg)](media/demo/motor-demo.mp4)
+[Bench results and unsuccessful runs](docs/results.md) · [Raw UART log](docs/Hercules_Test_Log.txt) · [Library 67 report](nanoedge/NanoEdgeAI_Library_67_Report.pdf) · [Circuit diagram](hardware/circuit-diagram.svg)
 
----
+The five logged running windows measured 527.81–601.04 RMS counts. The five stationary windows measured 2.30–9.78. A simple threshold of 100 counts agrees with all ten recorded classifications. The firmware already uses 100 counts as a learning gate. This retrospective comparison uses one session and two different operating states. A separate run with running windows classified as anomalous is documented in the results. Similarity is a model score, and testing bearing faults would require independently labelled faults across speeds, loads and mountings.
 
-## Hardware & Circuit Diagram
+## Build and test
 
-![STM32L432KC Hardware Wiring Diagram](hardware/circuit-diagram.svg)
+Use Python 3.11, host GCC and gcov for the tests. NumPy supplies the reference spectrum.
 
-### Pinout Summary
+```sh
+python -m pip install numpy==1.26.4
+python host_tests.py
+make CUBE=/path/to/STM32Cube_FW_L4_V1.18.2 NEAI=/path/to/libneai.a
+```
+
+The target build requires Arm GCC with newlib, GNU Make, STM32CubeL4 V1.18.2 (including CMSIS-DSP), and the matching GNU Arm hard-float NanoEdge Library 67 export. Use a Cube package path without spaces. The Library ID is in [NanoEdgeAI.h](nanoedge/NanoEdgeAI.h). Obtain the archive from the matching Studio export. Retraining can generate a different model. The build produces `build/motor.elf`, `.bin` and `.map`. Public CI runs host tests without the proprietary archive.
+
+The [board directory](board) contains the recovered CubeMX configuration and startup support for this motor project. TIM6 supplies the HAL tick and TIM2 handles optical capture. The [DSP implementation](firmware/vibration_dsp.c) uses CMSIS-DSP on target. Its host test substitutes a direct DFT for the transform and checks the production windowing, power accumulation, peak selection and RMS against NumPy. The simulation covers aliasing, clipping-shaped input and non-integer bins. Sensor saturation rejection requires separate acquisition checks.
+
+## Connections
 
 | Peripheral | Signal | NUCLEO-L432KC Pin | Status |
 |---|---|---|---|
-| ADXL345 | `CS` | `D10` (`PA11`) | Confirmed in `firmware/main.c` |
-| ADXL345 | `SCL / SCLK` | `A1` (`PA1`) | From wiring sketch* |
-| ADXL345 | `SDA / SDI` (MOSI) | `D11` (`PB5`) | From wiring sketch* |
-| ADXL345 | `SDO` (MISO) | `D12` (`PB4`) | From wiring sketch* |
-| L298N | `IN1` / `IN2` | `D3` (`PB0`) / `D6` (`PB1`) | Confirmed in `firmware/main.c` |
-| L298N | `ENA` (`TIM1_CH1` PWM) | `D9` (`PA8`) | From wiring sketch* (remove jumper) |
-| TCRT5000 | `DO / OUT` (`TIM2_CH1` IC) | `A0` (`PA0`) | From wiring sketch* (`1 µs/tick`, `ICFilter=15`) |
-| SSD1306 OLED | `SCL` / `SDA` (`I2C1`) | `D5` (`PB6`) / `D4` (`PB7`) | Confirmed in `firmware/main.c` (`0x3C`) |
-| Status LED | `LD3` | `D13` (`PB3`) | Confirmed in `firmware/main.c` |
-| PC Terminal | `USART2` (`115200 8N1`) | ST-LINK VCP (USB) | Confirmed in `firmware/main.c` |
+| ADXL345 | `CS` | `D10` (`PA11`) | Firmware configuration |
+| ADXL345 | `SCL / SCLK` | `A1` (`PA1`) | Board MSP configuration |
+| ADXL345 | `SDA / SDI` (MOSI) | `D11` (`PB5`) | Board MSP configuration |
+| ADXL345 | `SDO` (MISO) | `D12` (`PB4`) | Board MSP configuration |
+| L298N | `IN1` / `IN2` | `D3` (`PB0`) / `D6` (`PB1`) | Firmware configuration |
+| L298N | `ENA` (`TIM1_CH1` PWM) | `D9` (`PA8`) | Board MSP configuration (remove jumper) |
+| TCRT5000 | `DO / OUT` (`TIM2_CH1` IC) | `A0` (`PA0`) | Board MSP configuration (`1 µs/tick`, `ICFilter=15`) |
+| SSD1306 OLED | `SCL` / `SDA` (`I2C1`) | `D5` (`PB6`) / `D4` (`PB7`) | Firmware configuration (`0x3C`) |
+| Status LED | `LD3` | `D13` (`PB3`) | Firmware configuration |
+| PC Terminal | `USART2` (`115200 8N1`) | ST-LINK VCP (USB) | Firmware configuration |
 
-*\*Starred pins are electrically valid STM32L432KC alternate-function assignments from the wiring sketch; confirm them and supply voltages (`3.3 V` TCRT5000 / motor supply) against the CubeMX `.ioc` before powering hardware.*
 
----
-
-## Repository Structure
-
-```text
-├── firmware/                  # STM32L432KC C source & host-testable math
-│   ├── main.c                 # Application, SPI/I2C/TIM/UART drivers & session loop
-│   └── motor_math.h           # Median RPM, measured ODR, AC RMS, FFT, g/m/s² helpers
-├── tests/
-│   └── test_motor_math.c      # Strict C11 host unit tests (CI-verified)
-├── nanoedge/                  # ST NanoEdge AI Studio artifacts
-│   ├── NanoEdgeAI.h           # Generated API header (ST BSD-3 notice preserved)
-│   ├── NanoEdgeAI_Library_67_Report.pdf
-│   ├── benchmark.webp         # 6,944-library benchmark & confusion matrix
-│   └── pipeline.webp          # Selected IPCA pipeline & learning curve
-├── hardware/
-│   └── circuit-diagram.svg    # Vector wiring diagram
-├── media/
-│   ├── demo/
-│   │   ├── motor-demo.mp4     # 90s polished bench demonstration video
-│   │   └── demo-poster.jpg    # Video preview thumbnail
-│   └── photos/                # Bench setup, wiring, OLED & Hercules captures
-├── docs/
-│   ├── results.md             # Logged metrics, ODR analysis & known limitations
-│   └── Hercules_Test_Log.txt  # Raw UART session output (v1.0-bench)
-├── .github/workflows/ci.yml   # Automated GCC + ASan/UBSan test workflow
-├── .gitignore
-└── LICENSE                    # MIT License (firmware/docs)
-```
-
----
-
-## Bench Results ([`v1.0-bench`](https://github.com/shadab-uchiha/STM32-EdgeAI-Motor-Monitoring/tree/v1.0-bench))
-
-After 20 online learning windows on the STM32, two 5-window tests were recorded on the same board:
-
-| Motor state | AC RMS (raw counts / ~g) | AI similarity | Result |
-|---|---:|---:|---|
-| Running (`5,694–6,230 RPM`) | `527.81–601.04` (~`2.06–2.34 g`) | `100%` | 5/5 `NORMAL` |
-| Stopped | `2.30–9.78` (~`0.01–0.04 g`) | `0%` | 5/5 `ANOMALY` |
-
-Full breakdown, raw UART output, and known failures: [docs/results.md](docs/results.md) · [docs/Hercules_Test_Log.txt](docs/Hercules_Test_Log.txt).
-
-> **Scope note:** These tests prove **running vs. stopped** detection, not bearing wear or rotor unbalance classification. Because running RMS is ~240× larger than stopped RMS, a simple RMS threshold also separates those two states. Real rotating-fault captures are needed to show where Edge AI outperforms a threshold baseline.
-
----
-
-## Edge AI Model (`nanoedge/`)
-
-- **Tool:** ST NanoEdge AI Studio 5.3.0 (`NUCLEO-L432KC`, 64 KB RAM / 256 KB Flash)
-- **Dataset:** 20 running + 20 stationary windows (256 samples × 3 axes = 768 floats/window)
-- **Selected library:** **Library 67 (IPCA)** — Dimension Reduction: `Yes`, Detrend: `No`, STFT: `No`, Feature Extraction: `Yes`, Pooling: `Max Pool`, Min Learning Iterations: `10`
-- **Studio estimates:** `100%` benchmark balanced accuracy across 6,944 libraries, `1.7 KB` library RAM (+ `3.1 KB` input buffer), `0.1 KB` Flash (see [benchmark.webp](nanoedge/benchmark.webp), [pipeline.webp](nanoedge/pipeline.webp), [PDF report](nanoedge/NanoEdgeAI_Library_67_Report.pdf))
-- **Model persistence:** Learned state lives in RAM (re-run `L` after reset). `NanoEdgeAI.h` already exposes `neai_anomalydetection_get_knowledge()` / `set_knowledge()` for Flash storage with CRC32.
-
-![NanoEdge AI Studio benchmark and confusion matrix](nanoedge/benchmark.webp)
-
----
-
-## Key Engineering Findings & Firmware Improvements
-
-1. **Measured ADXL345 ODR (~204.1 Hz vs. 200 Hz nominal):** Every logged window took `1254–1256 ms` for 256 samples instead of `1280 ms` (+2.1% RC rate, within ADXL345's ±10% spec). `firmware/main.c` scales FFT bins using measured window duration (`USE_MEASURED_SAMPLE_RATE = 1`), fixing the ~2% downward shift (`5,694 RPM` = `94.90 Hz` previously printed `92.97 Hz`).
-2. **Nyquist & range limits:** At 200 Hz ODR (`100 Hz` Nyquist), `6,230 RPM` (`103.8 Hz`) crosses Nyquist, and `±4g` (`2.06–2.34 g` RMS + `~0.96 g` gravity) leaves tight headroom before clipping. Use `ADXL_RANGE_SEL = 2U/3U` (`±8g`/`±16g`) and `ADXL_BW_RATE_CFG = 0x0D/0x0E` (`800/1600 Hz`, SPI `/32` or `/16`) plus retraining for fault diagnosis.
-3. **Gravity/tilt sensitivity (`Detrend: No`):** Raw XYZ values include DC gravity (`AI_DETREND_DC = 0` matches Library 67). Enable `AI_DETREND_DC = 1` when retraining to eliminate mount-angle sensitivity.
-4. **RPM glitch filtering:** Switched to a 5-sample median (`rpm_from_periods`) plus `MIN_PULSE_PERIOD_US = 3500U` (~`17,143 RPM` max, blocking the `2,389 µs` / `25,115 RPM` spike), tracking `PULSES` (valid) vs. `RAWP` (raw).
-5. **Non-blocking stop & bus recovery:** `Safety_Check()` uses `UART_FLAG_RXNE` + 0-timeout read (accepts `Q`/`q`), avoids mid-frame OLED tearing, scales `session_max_ms` by window count, and runs `ADXL345_RecoverBus()` (`OVR`/state reset) on SPI errors.
-6. **SRAM optimization (`14.26 KB` → `8.00 KB` explicit static buffers — `6.25 KB` saved):** Removed the permanent `5,379 B` `csv[]` array (streaming row-by-row with a 32-byte buffer) and moved the `1,024 B` periodic Hann window to `const` Flash. *(Excludes NanoEdge library RAM ~`1.7 KB`, CMSIS-DSP instance, HAL handles, and stack.)*
-
----
-
-## Serial Commands (`115200 8N1`, no flow control)
+## Serial commands at 115200 baud
 
 | Command | Action |
 |---|---|
@@ -120,28 +67,5 @@ Full breakdown, raw UART output, and known failures: [docs/results.md](docs/resu
 | `Q` or `q` | Cooperative software stop (not a hardware E-stop) |
 | `B` / `C` / `A` | Stream CSV: 20 running / 1 running / 1 stationary |
 
----
 
-## Build & Test
-
-### Host unit tests (GitHub Actions CI)
-```bash
-gcc -std=c11 -Wall -Wextra -Werror -Wshadow -Wconversion -Ifirmware tests/test_motor_math.c -lm -o test_motor_math && ./test_motor_math
-```
-
-### STM32CubeIDE build
-
-> **Note:** The STM32CubeIDE project files (`.ioc`, `main.h`, `stm32l4xx_hal_msp.c`, `stm32l4xx_it.c/.h`, startup file, and linker script) are not included in this repository, so the firmware does not build on its own.
-
-1. Open your **NUCLEO-L432KC** CubeIDE project (`SPI1`, `I2C1`, `TIM1`, `TIM2`, `USART2`, CMSIS-DSP).
-2. Export **Library 67** from NanoEdge AI Studio (`GNU Arm GCC`, hard-float ABI, standard enum/wchar size) and link `libneai.a`.
-3. Copy `firmware/main.c` and `firmware/motor_math.h` (and `nanoedge/NanoEdgeAI.h` if needed), build, flash, and verify `T`, `O`, `P`, `L`, `R`, `S`, `M`, and `Q`.
-
----
-
-
-## License
-
-MIT License ([LICENSE](LICENSE)) — `nanoedge/NanoEdgeAI.h` retains STMicroelectronics' original BSD-3-Clause notice.
-
-Author: **Mohamed Shadab Raza S**
+[Licence](LICENSE)
