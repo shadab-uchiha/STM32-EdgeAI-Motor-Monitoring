@@ -32,7 +32,7 @@
 
   <!-- NUCLEO-L432KC Center Card -->
   <g filter="url(#shadow)">
-    <rect x="462" y="206" width="316" height="312" rx="12" fill="#ffffff" stroke="#1e293b" stroke-width="2.2"/>
+    <rect x="462" y="206" width="316" height="354" rx="12" fill="#ffffff" stroke="#1e293b" stroke-width="2.2"/>
     <rect x="462" y="206" width="316" height="44" rx="12" fill="#1e293b"/>
     <rect x="462" y="236" width="316" height="14" fill="#1e293b"/>
     <text x="620" y="227" text-anchor="middle" font-size="14" font-weight="700" fill="#ffffff">STM32 NUCLEO-L432KC</text>
@@ -40,9 +40,9 @@
   </g>
 
   <!-- Onboard LED note -->
-  <rect x="520" y="476" width="200" height="28" rx="6" fill="#ecfdf5" stroke="#10b981" stroke-width="1"/>
-  <circle cx="536" cy="490" r="5" fill="#10b981"/>
-  <text x="548" y="494" font-size="10.5" font-weight="600" fill="#065f46">LD3 Onboard LED: D13 (PB3)</text>
+  <rect x="520" y="522" width="200" height="28" rx="6" fill="#ecfdf5" stroke="#10b981" stroke-width="1"/>
+  <circle cx="536" cy="536" r="5" fill="#10b981"/>
+  <text x="548" y="540" font-size="10.5" font-weight="600" fill="#065f46">LD3 Onboard LED: D13 (PB3)</text>
 
   <!-- MCU Left Pins (labels inside box) -->
   <g font-size="11" font-weight="600" fill="#0f172a">
@@ -237,5 +237,5 @@
   <text x="62" y="644" font-size="11" font-weight="700" fill="#0f172a">Pin verification note:</text>
   <text x="195" y="644" font-size="10.8" fill="#334155">PA11 (CS), PB0 (IN1), PB1 (IN2), PB6 (SCL), PB7 (SDA), PB3 (LD3), and USART2 are confirmed directly in firmware/main.c.</text>
   <text x="62" y="665" font-size="10.6" fill="#475569">*PA0 (TIM2_CH1), PA1 (SPI1_SCK), PB4 (SPI1_MISO), PB5 (SPI1_MOSI), PA8 (TIM1_CH1), and supply voltages (3.3 V TCRT5000 / motor supply) are valid NUCLEO-L432KC</text>
-  <text x="62" y="681" font-size="10.6" fill="#475569">assignments from the original wiring sketch — confirm against your STM32CubeMX .ioc before powering hardware. Never feed 5 V into a non-5V-tolerant pin.</text>
+  <text x="62" y="681" font-size="10.6" fill="#475569">assignments from the original wiring sketch — confirm against the STM32CubeMX .ioc before powering hardware. Never feed 5 V into a non-5V-tolerant pin.</text>
 </svg>

@@ -1,8 +1,8 @@
-# Bench Results (Pre-Refactor Snapshot)
+# Bench Results ([`v1.0-bench`](https://github.com/shadab-uchiha/STM32-EdgeAI-Motor-Monitoring/tree/v1.0-bench))
 
-[Project overview](../README.md) · [Firmware source](../firmware/main.c) · [Full Hercules log](Hercules_Test_Log.txt) · [Demo video](../media/demo/motor-demo.mp4)
+[Project overview](../README.md) · [Firmware source](https://github.com/shadab-uchiha/STM32-EdgeAI-Motor-Monitoring/blob/v1.0-bench/main.c) · [Full Hercules log](Hercules_Test_Log.txt) · [Demo video](../media/demo/motor-demo.mp4) ([`v1.0-bench`](https://github.com/shadab-uchiha/STM32-EdgeAI-Motor-Monitoring/tree/v1.0-bench))
 
-> These measurements were captured on the **pre-refactor firmware snapshot** (nominal `200 Hz` FFT scaling, `delta < 1000 µs` pulse rejection without median filtering). They have not yet been re-recorded on the refactored `firmware/main.c`.
+> These measurements were captured on tag [`v1.0-bench`](https://github.com/shadab-uchiha/STM32-EdgeAI-Motor-Monitoring/tree/v1.0-bench) (nominal `200 Hz` FFT scaling, `delta < 1000 µs` pulse rejection without median filtering). Later commits have not been re-tested on hardware, which has since been dismantled.
 
 ## On-Device Test (Logged Session)
 

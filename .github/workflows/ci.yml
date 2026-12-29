@@ -2,7 +2,7 @@ name: Host Unit Tests
 
 on:
   push:
-    branches: [main, interview-fixes]
+    branches: [main]
   pull_request:
 
 jobs:
