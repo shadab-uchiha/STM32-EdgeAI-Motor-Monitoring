@@ -1,6 +1,7 @@
 #include "main.h"
 #include "NanoEdgeAI.h"
 #include "arm_math.h"
+#include "motor_math.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -66,7 +67,7 @@ static float input_signal[SAMPLE_COUNT * 3U];
 
 static float fft_input[SAMPLE_COUNT];
 static float fft_output[SAMPLE_COUNT];
-static float fft_power[SAMPLE_COUNT / 2U];
+static float fft_power[SAMPLE_COUNT / 2U + 1U];
 static float hann_window[SAMPLE_COUNT];
 
 static arm_rfft_fast_instance_f32 fft_instance;
@@ -82,11 +83,21 @@ static bool oled_ready = false;
 static bool oled_bus_ok = false;
 
 static volatile uint32_t previous_capture;
-static volatile uint32_t rpm_period;
+static volatile uint32_t rpm_periods[RPM_HISTORY];
+static volatile uint8_t rpm_index;
+static volatile uint8_t rpm_count;
 static volatile uint32_t last_pulse;
 static volatile uint32_t pulse_count;
 
 static volatile bool first_capture = true;
+
+static bool session_active;
+static bool stop_requested;
+static uint32_t session_start;
+static uint32_t last_stop_poll;
+static void Motor_Stop(void);
+static bool Safety_Check(void);
+static bool Wait_Checked(uint32_t ms);
 
 typedef struct
 {
@@ -121,7 +132,7 @@ static void UART_Print(const char *text)
         &huart2,
         (uint8_t *)text,
         (uint16_t)strlen(text),
-        1000
+        100
     );
 }
 
@@ -244,6 +255,7 @@ static uint8_t OLED_Update(void)
 
     for (uint8_t page = 0; page < 8U; page++)
     {
+        if (Safety_Check()) return 0;
         uint8_t position[] =
         {
             0x00,
@@ -431,37 +443,24 @@ static void OLED_Show(
 
 /* ================= RPM ================= */
 
-void HAL_TIM_IC_CaptureCallback(
-    TIM_HandleTypeDef *htim)
+void HAL_TIM_IC_CaptureCallback(TIM_HandleTypeDef *htim)
 {
-    if (htim->Instance != TIM2 ||
-        htim->Channel != HAL_TIM_ACTIVE_CHANNEL_1)
+    if (htim->Instance != TIM2 || htim->Channel != HAL_TIM_ACTIVE_CHANNEL_1)
         return;
 
-    uint32_t capture =
-        HAL_TIM_ReadCapturedValue(
-            htim, TIM_CHANNEL_1
-        );
-
+    uint32_t capture = HAL_TIM_ReadCapturedValue(htim, TIM_CHANNEL_1);
     uint32_t now = HAL_GetTick();
-
-    if (first_capture ||
-        (now - last_pulse >= RPM_TIMEOUT))
-    {
+    if (first_capture || now - last_pulse >= RPM_TIMEOUT) {
         first_capture = false;
-        rpm_period = 0;
+        rpm_count = 0;
+        rpm_index = 0;
+    } else {
+        uint32_t delta = capture - previous_capture;
+        if (delta < 1000U) return;
+        rpm_periods[rpm_index] = delta;
+        rpm_index = (rpm_index + 1U) % RPM_HISTORY;
+        if (rpm_count < RPM_HISTORY) rpm_count++;
     }
-    else
-    {
-        uint32_t delta =
-            capture - previous_capture;
-
-        if (delta < 1000U)
-            return;
-
-        rpm_period = delta;
-    }
-
     previous_capture = capture;
     last_pulse = now;
     pulse_count++;
@@ -470,42 +469,33 @@ void HAL_TIM_IC_CaptureCallback(
 static void RPM_Reset(void)
 {
     uint32_t primask = __get_PRIMASK();
-
     __disable_irq();
-
-    rpm_period = 0;
+    rpm_count = 0;
+    rpm_index = 0;
     pulse_count = 0;
     previous_capture = 0;
     last_pulse = 0;
     first_capture = true;
-
     __set_PRIMASK(primask);
 }
 
 static void RPM_Read(void)
 {
-    uint32_t period;
-    uint32_t last;
+    uint32_t periods[RPM_HISTORY], last;
+    uint8_t count;
     uint32_t primask = __get_PRIMASK();
-
     __disable_irq();
-
-    period = rpm_period;
+    count = rpm_count;
+    for (uint8_t i = 0; i < count; i++) periods[i] = rpm_periods[i];
     last = last_pulse;
     metrics.pulses = pulse_count;
-
     __set_PRIMASK(primask);
 
-    metrics.rpm_valid = false;
     metrics.rpm = 0;
-
-    if (period != 0U &&
-        HAL_GetTick() - last < RPM_TIMEOUT)
-    {
-        metrics.rpm =
-            60000000U / period / PULSES_PER_REV;
-
-        metrics.rpm_valid = true;
+    metrics.rpm_valid = false;
+    if (count >= 3U && HAL_GetTick() - last < RPM_TIMEOUT) {
+        metrics.rpm = rpm_from_periods(periods, count, PULSES_PER_REV);
+        metrics.rpm_valid = metrics.rpm != 0U;
     }
 }
 
@@ -722,6 +712,7 @@ static uint8_t ADXL345_Capture(void)
 
     while (captured_samples < SAMPLE_COUNT)
     {
+        if (Safety_Check()) return 0;
         if (HAL_GetTick() - start >= CAPTURE_TIMEOUT)
         {
             UART_Print("STATUS: CAPTURE TIMEOUT\r\n");
@@ -751,6 +742,7 @@ static uint8_t ADXL345_Capture(void)
         while (entries > 0U &&
                captured_samples < SAMPLE_COUNT)
         {
+            if (Safety_Check()) return 0;
             if (!ADXL345_ReadXYZ(
                 &buffer_x[captured_samples],
                 &buffer_y[captured_samples],
@@ -766,6 +758,12 @@ static uint8_t ADXL345_Capture(void)
                 return 0;
             }
 
+            if (buffer_x[captured_samples] <= -1024 || buffer_x[captured_samples] >= 1023 ||
+                buffer_y[captured_samples] <= -1024 || buffer_y[captured_samples] >= 1023 ||
+                buffer_z[captured_samples] <= -1024 || buffer_z[captured_samples] >= 1023) {
+                UART_Print("STATUS: POSSIBLE SENSOR CLIPPING\r\n");
+                return 0;
+            }
             captured_samples++;
             entries--;
         }
@@ -788,7 +786,7 @@ static uint8_t ADXL345_Capture(void)
     if (!ADXL345_Check(ADXL_FIFO_CTL, 0x90))
         return 0;
 
-    if (elapsed < 1100U || elapsed > 1500U)
+    if (elapsed < 1200U || elapsed > 1350U)
     {
         UART_Print("STATUS: INVALID SAMPLE TIME\r\n");
         return 0;
@@ -845,7 +843,7 @@ static void Motor_Stop(void)
     );
 }
 
-static void Motor_Run(void)
+static bool Motor_Run(void)
 {
     HAL_GPIO_WritePin(
         GPIOB, GPIO_PIN_0, GPIO_PIN_SET
@@ -860,10 +858,11 @@ static void Motor_Run(void)
          duty += 2U)
     {
         Motor_SetSpeed(duty);
-        HAL_Delay(15);
+        if (!Wait_Checked(15)) return false;
     }
 
     Motor_SetSpeed(PWM_DUTY);
+    return !Safety_Check();
 }
 
 /* ================= CMSIS DSP ================= */
@@ -953,6 +952,8 @@ static void FFT_ProcessAxis(const int16_t *axis)
         fft_power[k] +=
             real * real + imag * imag;
     }
+    /* CMSIS fast RFFT packs the Nyquist value in output[1]. */
+    fft_power[SAMPLE_COUNT / 2U] += fft_output[1] * fft_output[1];
 }
 
 static float Calculate_FFT(void)
@@ -968,7 +969,7 @@ static float Calculate_FFT(void)
     float max_power = fft_power[1];
 
     for (uint16_t k = 2;
-         k < SAMPLE_COUNT / 2U;
+         k <= SAMPLE_COUNT / 2U;
          k++)
     {
         if (fft_power[k] > max_power)
@@ -1035,7 +1036,7 @@ static uint8_t NanoEdge_SendBuffer(void)
         &huart2,
         (uint8_t *)csv,
         (uint16_t)pos,
-        2000
+        800
     ) == HAL_OK;
 }
 
@@ -1174,21 +1175,36 @@ static void Sensor_Test(void)
     ADXL345_Write(ADXL_POWER_CTL, 0x00);
 }
 
-static bool Stop_Requested(void)
+static bool Safety_Check(void)
 {
-    uint8_t command;
+    if (!session_active) return false;
+    uint32_t now = HAL_GetTick();
+    if (now - session_start >= MAX_RUN_TIME) stop_requested = true;
 
-    if (HAL_UART_Receive(
-            &huart2, &command, 1, 1) == HAL_OK)
-    {
-        return command == 'Q';
+    if (!stop_requested && now - last_stop_poll >= 10U) {
+        last_stop_poll = now;
+        uint8_t command;
+        if (HAL_UART_Receive(&huart2, &command, 1, 1) == HAL_OK) {
+            if (command == 'Q') stop_requested = true;
+        } else {
+            __HAL_UART_CLEAR_OREFLAG(&huart2);
+            __HAL_UART_CLEAR_NEFLAG(&huart2);
+            __HAL_UART_CLEAR_FEFLAG(&huart2);
+        }
     }
 
-    __HAL_UART_CLEAR_OREFLAG(&huart2);
-    __HAL_UART_CLEAR_NEFLAG(&huart2);
-    __HAL_UART_CLEAR_FEFLAG(&huart2);
+    if (stop_requested) Motor_Stop();
+    return stop_requested;
+}
 
-    return false;
+static bool Wait_Checked(uint32_t ms)
+{
+    uint32_t start = HAL_GetTick();
+    while (HAL_GetTick() - start < ms) {
+        if (Safety_Check()) return false;
+        HAL_Delay(1);
+    }
+    return !Safety_Check();
 }
 
 /* ================= INTEGRATED SESSION ================= */
@@ -1205,8 +1221,6 @@ static void Run_Session(char mode)
     bool csv_mode;
     bool motor_on;
 
-    uint32_t start_time;
-
     enum neai_state state;
 
     char msg[120];
@@ -1214,6 +1228,8 @@ static void Run_Session(char mode)
     const char *result = "NO VALID DATA";
 
     Motor_Stop();
+    session_active = false;
+    stop_requested = false;
 
     memset(&metrics, 0, sizeof(metrics));
 
@@ -1291,12 +1307,14 @@ static void Run_Session(char mode)
 
     RPM_Reset();
 
-    start_time = HAL_GetTick();
+    session_start = HAL_GetTick();
+    last_stop_poll = session_start - 10U;
+    session_active = true;
 
     if (motor_on)
     {
         UART_Print("STATUS: MOTOR ON\r\n");
-        Motor_Run();
+        if (!Motor_Run()) stop_requested = true;
     }
     else
     {
@@ -1307,25 +1325,13 @@ static void Run_Session(char mode)
         LED_PORT, LED_PIN, GPIO_PIN_SET
     );
 
-    HAL_Delay(SETTLE_TIME);
+    if (!stop_requested && !Wait_Checked(SETTLE_TIME)) stop_requested = true;
 
     UART_Print("STATUS: CAPTURE START\r\n");
 
-    while (valid < target &&
-           attempts < MAX_ATTEMPTS &&
-           errors < MAX_ERRORS)
+    while (valid < target && attempts < MAX_ATTEMPTS && errors < MAX_ERRORS)
     {
-        if (HAL_GetTick() - start_time >= MAX_RUN_TIME)
-        {
-            UART_Print("STATUS: TIME LIMIT\r\n");
-            break;
-        }
-
-        if (Stop_Requested())
-        {
-            UART_Print("STATUS: USER STOP\r\n");
-            break;
-        }
+        if (Safety_Check()) break;
 
         attempts++;
 
@@ -1341,6 +1347,7 @@ static void Run_Session(char mode)
 
         if (!Capture_Window())
         {
+            if (Safety_Check()) break;
             errors++;
 
             UART_Print(
@@ -1350,7 +1357,7 @@ static void Run_Session(char mode)
             if (errors >= MAX_ERRORS)
                 break;
 
-            HAL_Delay(200);
+            if (!Wait_Checked(200)) break;
 
             if (!ADXL345_Init())
             {
@@ -1366,7 +1373,7 @@ static void Run_Session(char mode)
 
         errors = 0;
 
-        if (Stop_Requested())
+        if (Safety_Check())
             break;
 
         if (csv_mode)
@@ -1388,7 +1395,7 @@ static void Run_Session(char mode)
 
             UART_Print(msg);
 
-            HAL_Delay(100);
+            if (!Wait_Checked(100)) break;
 
             continue;
         }
@@ -1420,12 +1427,12 @@ static void Run_Session(char mode)
 
         if (mode == 'L')
         {
-            if (rms < MIN_LEARNING_RMS)
+            if (!metrics.rpm_valid || rms < MIN_LEARNING_RMS)
             {
                 quiet_windows++;
 
                 UART_Print(
-                    "AI: LOW VIBRATION - CHECK MOTOR\r\n"
+                    "AI: CHECK MOTOR RPM AND VIBRATION\r\n"
                 );
 
                 if (quiet_windows >= 3U)
@@ -1528,10 +1535,12 @@ static void Run_Session(char mode)
             );
         }
 
-        HAL_Delay(100);
+        if (!Wait_Checked(100)) break;
     }
 
     Motor_Stop();
+    session_active = false;
+    if (stop_requested) UART_Print("STATUS: SESSION STOPPED OR TIME LIMIT\r\n");
 
     HAL_GPIO_WritePin(
         LED_PORT, LED_PIN, GPIO_PIN_RESET
@@ -2083,7 +2092,7 @@ static void MX_GPIO_Init(void)
 
 void Error_Handler(void)
 {
-    if (htim1.Instance == TIM1)
+    if (htim1.Instance == TIM1 && (RCC->APB2ENR & RCC_APB2ENR_TIM1EN))
     {
         __HAL_TIM_SET_COMPARE(
             &htim1,
@@ -2093,6 +2102,8 @@ void Error_Handler(void)
 
         TIM1->BDTR &= ~TIM_BDTR_MOE;
     }
+    if (RCC->AHB2ENR & RCC_AHB2ENR_GPIOBEN)
+        GPIOB->BSRR = (uint32_t)(GPIO_PIN_0 | GPIO_PIN_1) << 16;
 
     __disable_irq();
 
@@ -2114,3 +2125,4 @@ void assert_failed(
 }
 
 #endif
+
