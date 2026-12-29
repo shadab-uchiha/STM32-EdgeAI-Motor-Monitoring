@@ -1,98 +1,16 @@
 #include "main.h"
 #include "NanoEdgeAI.h"
-#include "arm_math.h"
+#include "platform.h"
 #include "motor_math.h"
+#include "app_config.h"
+#include "vibration_dsp.h"
+#include "rpm_capture.h"
 
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-
-/* ================= CONFIGURATION ================= */
-
-#define SAMPLE_COUNT             256U
-#define SAMPLE_RATE_NOMINAL_HZ   200U
-
-/* Set to 1 to scale FFT bins using measured capture duration (~204 Hz on the
- * bench ADXL345 vs 200 Hz nominal), correcting the ~2% frequency offset. */
-#define USE_MEASURED_SAMPLE_RATE 1
-
-/* Keep 0 for the existing Library 67 model (trained with Detrend = No).
- * Switch to 1 ONLY after re-collecting data and retraining in NanoEdge AI
- * Studio so gravity/mounting tilt no longer shifts the AI input vector. */
-#define AI_DETREND_DC            0
-
-/* ADXL345 FULL_RES (3.9 mg/LSB) range select:
- *   0 = +/-2g  (-512..511),   1 = +/-4g  (-1024..1023) [matches Library 67]
- *   2 = +/-8g  (-2048..2047), 3 = +/-16g (-4096..4095)
- * Raising range prevents clipping on higher vibration / fault shocks, but
- * re-collect and retrain if previous captures clipped. */
-#define ADXL_RANGE_SEL           1U
-#if ADXL_RANGE_SEL > 3U
-#error "ADXL_RANGE_SEL must be 0..3"
-#endif
-
-/* ADXL345 BW_RATE:
- *   0x0B = 200 Hz ODR (100 Hz BW) [matches Library 67]
- *   0x0C = 400 Hz, 0x0D = 800 Hz, 0x0E = 1600 Hz, 0x0F = 3200 Hz
- * If raising ODR >= 800 Hz, raise SPI1 clock (prescaler /32 or /16) and
- * retrain the NanoEdge AI library. */
-#define ADXL_BW_RATE_CFG         0x0BU
-
-#define ADXL_FULL_RES_BIT        0x08U
-#define ADXL_DATA_FORMAT_CFG     ((uint8_t)(ADXL_FULL_RES_BIT | ADXL_RANGE_SEL))
-#define ADXL_HALF_SCALE          ((int32_t)(512U << ADXL_RANGE_SEL))
-#define ADXL_MIN_COUNT           ((int16_t)(-ADXL_HALF_SCALE))
-#define ADXL_MAX_COUNT           ((int16_t)(ADXL_HALF_SCALE - 1))
-
-/* Stream mode (0x80) with watermark=16 (INT pin not wired; polled via FIFO_STATUS). */
-#define ADXL_FIFO_MODE_STREAM    0x80U
-#define ADXL_FIFO_WATERMARK      16U
-#define ADXL_FIFO_CTL_CFG        ((uint8_t)(ADXL_FIFO_MODE_STREAM | ADXL_FIFO_WATERMARK))
-#define ADXL_FIFO_MAX_ENTRIES    32U
-
-/* Capture timing bounds derived from nominal ODR with margin for ADXL345's
- * +/-10% internal RC oscillator tolerance plus tick quantization. */
-#define NOMINAL_CAPTURE_MS       ((SAMPLE_COUNT * 1000U) / SAMPLE_RATE_NOMINAL_HZ)
-#define MIN_CAPTURE_MS           ((NOMINAL_CAPTURE_MS * 88U) / 100U)
-#define MAX_CAPTURE_MS           ((NOMINAL_CAPTURE_MS * 115U) / 100U)
-#define CAPTURE_TIMEOUT_MS       (MAX_CAPTURE_MS + 800U)
-
-#define PWM_DUTY                 100U
-#define PWM_COUNTS               4000U   /* 80 MHz / 20 / 4000 = 1 kHz PWM */
-
-#define LEARNING_ITERATIONS      20U
-#define SIMILARITY_LIMIT         70U
-#define MIN_LEARNING_RMS         100.0f  /* Raw counts (~0.39 g) */
-#define MIN_FFT_RMS              5.0f    /* Raw counts (~0.02 g) */
-
-#define SETTLE_TIME_MS           5000U
-#define MAX_ATTEMPTS             35U
-#define MAX_ERRORS               5U
-
-#define PULSES_PER_REV           1U
-#define RPM_TIMEOUT_MS           2000U
-/* Reject edges faster than 3500 us (~17,143 RPM) to suppress optical bounce/glitches
- * such as the 2389 us (25,115 RPM) spike seen on the ~6,000 RPM bench motor. */
-#define MIN_PULSE_PERIOD_US      3500U
-
-#define OLED_ADDR                (0x3C << 1)
-#define OLED_COL_OFFSET          0U      /* 0 = SSD1306 (0.96"), 2 = SH1106 (1.3") */
-
-#define CS_PORT                  GPIOA
-#define CS_PIN                   GPIO_PIN_11
-#define LED_PORT                 GPIOB
-#define LED_PIN                  GPIO_PIN_3
-
-#define ADXL_DEVID               0x00U
-#define ADXL_BW_RATE             0x2CU
-#define ADXL_POWER_CTL           0x2DU
-#define ADXL_DATA_FORMAT         0x31U
-#define ADXL_DATAX0              0x32U
-#define ADXL_FIFO_CTL            0x38U
-#define ADXL_FIFO_STATUS         0x39U
-#define ADXL_DEVID_EXPECTED      0xE5U
 
 #if NEAI_INPUT_SIGNAL_LENGTH != SAMPLE_COUNT
 #error "NanoEdge signal size mismatch"
@@ -102,61 +20,11 @@
 #error "NanoEdge axis mismatch"
 #endif
 
-/* ================= HAL HANDLES & STATE ================= */
-
-SPI_HandleTypeDef hspi1;
-UART_HandleTypeDef huart2;
-I2C_HandleTypeDef hi2c1;
-TIM_HandleTypeDef htim1;
-TIM_HandleTypeDef htim2;
-
 static int16_t buffer_x[SAMPLE_COUNT];
 static int16_t buffer_y[SAMPLE_COUNT];
 static int16_t buffer_z[SAMPLE_COUNT];
 
 static float input_signal[SAMPLE_COUNT * 3U];
-static float fft_input[SAMPLE_COUNT];
-static float fft_output[SAMPLE_COUNT];
-static float fft_power[SAMPLE_COUNT / 2U + 1U];
-
-/* Periodic 256-point Hann window stored in Flash (.rodata) to save 1 KB SRAM.
- * Generated as 0.5 * (1 - cos(2 * pi * i / 256)). */
-static const float hann_window[SAMPLE_COUNT] = {
-    0.0000000f, 0.0001506f, 0.0006023f, 0.0013548f, 0.0024076f, 0.0037602f, 0.0054117f, 0.0073612f,
-    0.0096074f, 0.0121489f, 0.0149844f, 0.0181120f, 0.0215298f, 0.0252359f, 0.0292280f, 0.0335036f,
-    0.0380602f, 0.0428951f, 0.0480054f, 0.0533878f, 0.0590394f, 0.0649565f, 0.0711357f, 0.0775732f,
-    0.0842652f, 0.0912076f, 0.0983962f, 0.1058268f, 0.1134948f, 0.1213956f, 0.1295244f, 0.1378765f,
-    0.1464466f, 0.1552297f, 0.1642205f, 0.1734136f, 0.1828034f, 0.1923842f, 0.2021503f, 0.2120959f,
-    0.2222149f, 0.2325012f, 0.2429486f, 0.2535509f, 0.2643016f, 0.2751943f, 0.2862225f, 0.2973793f,
-    0.3086583f, 0.3200525f, 0.3315551f, 0.3431591f, 0.3548577f, 0.3666436f, 0.3785099f, 0.3904494f,
-    0.4024548f, 0.4145191f, 0.4266348f, 0.4387947f, 0.4509914f, 0.4632177f, 0.4754662f, 0.4877294f,
-    0.5000000f, 0.5122706f, 0.5245338f, 0.5367823f, 0.5490086f, 0.5612053f, 0.5733652f, 0.5854809f,
-    0.5975452f, 0.6095506f, 0.6214901f, 0.6333564f, 0.6451423f, 0.6568409f, 0.6684449f, 0.6799475f,
-    0.6913417f, 0.7026207f, 0.7137775f, 0.7248057f, 0.7356984f, 0.7464491f, 0.7570514f, 0.7674988f,
-    0.7777851f, 0.7879041f, 0.7978497f, 0.8076158f, 0.8171966f, 0.8265864f, 0.8357795f, 0.8447703f,
-    0.8535534f, 0.8621235f, 0.8704756f, 0.8786044f, 0.8865052f, 0.8941732f, 0.9016038f, 0.9087924f,
-    0.9157348f, 0.9224268f, 0.9288643f, 0.9350435f, 0.9409606f, 0.9466122f, 0.9519946f, 0.9571049f,
-    0.9619398f, 0.9664964f, 0.9707720f, 0.9747641f, 0.9784702f, 0.9818880f, 0.9850156f, 0.9878511f,
-    0.9903926f, 0.9926388f, 0.9945883f, 0.9962398f, 0.9975924f, 0.9986452f, 0.9993977f, 0.9998494f,
-    1.0000000f, 0.9998494f, 0.9993977f, 0.9986452f, 0.9975924f, 0.9962398f, 0.9945883f, 0.9926388f,
-    0.9903926f, 0.9878511f, 0.9850156f, 0.9818880f, 0.9784702f, 0.9747641f, 0.9707720f, 0.9664964f,
-    0.9619398f, 0.9571049f, 0.9519946f, 0.9466122f, 0.9409606f, 0.9350435f, 0.9288643f, 0.9224268f,
-    0.9157348f, 0.9087924f, 0.9016038f, 0.8941732f, 0.8865052f, 0.8786044f, 0.8704756f, 0.8621235f,
-    0.8535534f, 0.8447703f, 0.8357795f, 0.8265864f, 0.8171966f, 0.8076158f, 0.7978497f, 0.7879041f,
-    0.7777851f, 0.7674988f, 0.7570514f, 0.7464491f, 0.7356984f, 0.7248057f, 0.7137775f, 0.7026207f,
-    0.6913417f, 0.6799475f, 0.6684449f, 0.6568409f, 0.6451423f, 0.6333564f, 0.6214901f, 0.6095506f,
-    0.5975452f, 0.5854809f, 0.5733652f, 0.5612053f, 0.5490086f, 0.5367823f, 0.5245338f, 0.5122706f,
-    0.5000000f, 0.4877294f, 0.4754662f, 0.4632177f, 0.4509914f, 0.4387947f, 0.4266348f, 0.4145191f,
-    0.4024548f, 0.3904494f, 0.3785099f, 0.3666436f, 0.3548577f, 0.3431591f, 0.3315551f, 0.3200525f,
-    0.3086583f, 0.2973793f, 0.2862225f, 0.2751943f, 0.2643016f, 0.2535509f, 0.2429486f, 0.2325012f,
-    0.2222149f, 0.2120959f, 0.2021503f, 0.1923842f, 0.1828034f, 0.1734136f, 0.1642205f, 0.1552297f,
-    0.1464466f, 0.1378765f, 0.1295244f, 0.1213956f, 0.1134948f, 0.1058268f, 0.0983962f, 0.0912076f,
-    0.0842652f, 0.0775732f, 0.0711357f, 0.0649565f, 0.0590394f, 0.0533878f, 0.0480054f, 0.0428951f,
-    0.0380602f, 0.0335036f, 0.0292280f, 0.0252359f, 0.0215298f, 0.0181120f, 0.0149844f, 0.0121489f,
-    0.0096074f, 0.0073612f, 0.0054117f, 0.0037602f, 0.0024076f, 0.0013548f, 0.0006023f, 0.0001506f
-};
-
-static arm_rfft_fast_instance_f32 fft_instance;
 static uint8_t oled_buffer[1024];
 
 static uint16_t captured_samples;
@@ -166,14 +34,7 @@ static bool ai_ready = false;
 static bool oled_ready = false;
 static bool oled_bus_ok = false;
 
-static volatile uint32_t previous_capture;
-static volatile uint32_t rpm_periods[RPM_HISTORY];
-static volatile uint8_t rpm_index;
-static volatile uint8_t rpm_count;
-static volatile uint32_t last_pulse;
-static volatile uint32_t pulse_count;
-static volatile uint32_t raw_pulse_count;
-static volatile bool first_capture = true;
+static volatile rpm_capture_t tachometer = {.first_capture = true};
 
 static bool session_active;
 static bool stop_requested;
@@ -195,21 +56,13 @@ typedef struct {
 
 static MotorMetrics metrics;
 
-void SystemClock_Config(void);
 void HAL_TIM_MspPostInit(TIM_HandleTypeDef *htim);
 
-static void MX_GPIO_Init(void);
-static void MX_SPI1_Init(void);
-static void MX_TIM1_Init(void);
-static void MX_TIM2_Init(void);
-static void MX_USART2_UART_Init(void);
 static void MX_I2C1_Init(void);
 
 static void Motor_Stop(void);
 static bool Safety_Check(void);
 static bool Wait_Checked(uint32_t ms);
-
-/* ================= UART ================= */
 
 static bool UART_WriteBytes(const uint8_t *buf, uint16_t len, uint32_t timeout_ms)
 {
@@ -242,8 +95,6 @@ static void UART_ClearErrors(void)
         __HAL_UART_CLEAR_FEFLAG(&huart2);
     }
 }
-
-/* ================= OLED FONT & DRIVER ================= */
 
 static const uint8_t digits[10][5] = {
     {0x3E,0x51,0x49,0x45,0x3E}, {0x00,0x42,0x7F,0x40,0x00},
@@ -411,8 +262,6 @@ static void OLED_Show(const char *title, const char *status, uint16_t valid, uin
     OLED_Update();
 }
 
-/* ================= RPM INPUT CAPTURE ================= */
-
 void HAL_TIM_IC_CaptureCallback(TIM_HandleTypeDef *htim)
 {
     if (htim->Instance != TIM2 || htim->Channel != HAL_TIM_ACTIVE_CHANNEL_1) {
@@ -421,40 +270,14 @@ void HAL_TIM_IC_CaptureCallback(TIM_HandleTypeDef *htim)
 
     uint32_t capture = HAL_TIM_ReadCapturedValue(htim, TIM_CHANNEL_1);
     uint32_t now = HAL_GetTick();
-    raw_pulse_count++;
-
-    if (first_capture || (now - last_pulse) >= RPM_TIMEOUT_MS) {
-        first_capture = false;
-        rpm_count = 0U;
-        rpm_index = 0U;
-    } else {
-        uint32_t delta = capture - previous_capture; /* 32-bit unsigned wrap safe */
-        if (delta < MIN_PULSE_PERIOD_US) {
-            return;
-        }
-        rpm_periods[rpm_index] = delta;
-        rpm_index = (uint8_t)((rpm_index + 1U) % RPM_HISTORY);
-        if (rpm_count < RPM_HISTORY) {
-            rpm_count++;
-        }
-    }
-
-    previous_capture = capture;
-    last_pulse = now;
-    pulse_count++;
+    rpm_edge(&tachometer, capture, now);
 }
 
 static void RPM_Reset(void)
 {
     uint32_t primask = __get_PRIMASK();
     __disable_irq();
-    rpm_count = 0U;
-    rpm_index = 0U;
-    pulse_count = 0U;
-    raw_pulse_count = 0U;
-    previous_capture = 0U;
-    last_pulse = 0U;
-    first_capture = true;
+    tachometer = (rpm_capture_t){.first_capture = true};
     __set_PRIMASK(primask);
 }
 
@@ -466,13 +289,13 @@ static void RPM_Read(void)
 
     uint32_t primask = __get_PRIMASK();
     __disable_irq();
-    count = rpm_count;
+    count = tachometer.rpm_count;
     for (uint8_t i = 0U; i < count; i++) {
-        periods[i] = rpm_periods[i];
+        periods[i] = tachometer.rpm_periods[i];
     }
-    last = last_pulse;
-    metrics.pulses = pulse_count;
-    metrics.raw_pulses = raw_pulse_count;
+    last = tachometer.last_pulse;
+    metrics.pulses = tachometer.pulse_count;
+    metrics.raw_pulses = tachometer.raw_pulse_count;
     __set_PRIMASK(primask);
 
     metrics.rpm = 0U;
@@ -482,8 +305,6 @@ static void RPM_Read(void)
         metrics.rpm_valid = (metrics.rpm != 0U);
     }
 }
-
-/* ================= SPI ADXL345 DRIVER ================= */
 
 static void ADXL345_RecoverBus(void)
 {
@@ -579,6 +400,9 @@ static bool ADXL345_ReadXYZ(int16_t *x, int16_t *y, int16_t *z)
         return false;
     }
 
+    /* ADXL345 requires 5 us for a FIFO pop. TIM2 is already running at 1 MHz. */
+    uint32_t end_read = TIM2->CNT;
+    while ((uint32_t)(TIM2->CNT - end_read) < 5U) {}
     *x = (int16_t)(((uint16_t)d[1] << 8) | d[0]);
     *y = (int16_t)(((uint16_t)d[3] << 8) | d[2]);
     *z = (int16_t)(((uint16_t)d[5] << 8) | d[4]);
@@ -694,8 +518,6 @@ static bool Capture_Window(uint32_t *elapsed_ms)
     return result && cleanup && (captured_samples == SAMPLE_COUNT);
 }
 
-/* ================= MOTOR CONTROL ================= */
-
 static void Motor_SetSpeed(uint32_t duty)
 {
     if (duty > 100U) duty = 100U;
@@ -722,63 +544,10 @@ static bool Motor_Run(void)
     return !Safety_Check();
 }
 
-/* ================= CMSIS-DSP ================= */
-
-static void DSP_Init(void)
-{
-    if (arm_rfft_fast_init_f32(&fft_instance, SAMPLE_COUNT) != ARM_MATH_SUCCESS) {
-        Error_Handler();
-    }
-}
-
 static float Calculate_RMS(void)
 {
     return motor_ac_rms_3axis(buffer_x, buffer_y, buffer_z, SAMPLE_COUNT);
 }
-
-static void FFT_ProcessAxis(const int16_t *axis)
-{
-    float mean = 0.0f;
-    for (uint16_t i = 0U; i < SAMPLE_COUNT; i++) {
-        mean += (float)axis[i];
-    }
-    mean /= (float)SAMPLE_COUNT;
-
-    for (uint16_t i = 0U; i < SAMPLE_COUNT; i++) {
-        fft_input[i] = ((float)axis[i] - mean) * hann_window[i];
-    }
-
-    arm_rfft_fast_f32(&fft_instance, fft_input, fft_output, 0);
-
-    /* One-sided PSD weighting: interior bins represent +/-f (2x), Nyquist once (1x). */
-    for (uint16_t k = 1U; k < SAMPLE_COUNT / 2U; k++) {
-        float real = fft_output[2U * k];
-        float imag = fft_output[2U * k + 1U];
-        fft_power[k] += 2.0f * (real * real + imag * imag);
-    }
-    /* CMSIS fast RFFT packs the real Nyquist component in fft_output[1]. */
-    fft_power[SAMPLE_COUNT / 2U] += fft_output[1] * fft_output[1];
-}
-
-static float Calculate_FFT(float sample_rate_hz)
-{
-    memset(fft_power, 0, sizeof(fft_power));
-    FFT_ProcessAxis(buffer_x);
-    FFT_ProcessAxis(buffer_y);
-    FFT_ProcessAxis(buffer_z);
-
-    uint16_t peak_bin = 1U;
-    float max_power = fft_power[1];
-    for (uint16_t k = 2U; k <= SAMPLE_COUNT / 2U; k++) {
-        if (fft_power[k] > max_power) {
-            max_power = fft_power[k];
-            peak_bin = k;
-        }
-    }
-    return motor_fft_peak_hz(peak_bin, SAMPLE_COUNT, sample_rate_hz);
-}
-
-/* ================= AI INPUT & CSV STREAMING ================= */
 
 static void Fill_AI_Buffer(void)
 {
@@ -816,6 +585,7 @@ static bool NanoEdge_SendBuffer(void)
     }
 
     for (uint16_t i = 0U; i < SAMPLE_COUNT; i++) {
+        if (Safety_Check()) return false;
         int n = snprintf(chunk, sizeof(chunk), "%s%d,%d,%d",
                          (i > 0U) ? "," : "",
                          (int)buffer_x[i], (int)buffer_y[i], (int)buffer_z[i]);
@@ -834,8 +604,6 @@ static bool NanoEdge_SendBuffer(void)
  * learned model across resets, store {magic, version, neai_id_hash, size,
  * crc32, knowledge_bytes} in a reserved STM32L4 Flash page (2 KB erase size)
  * after learning completes, and restore after init() on boot. */
-
-/* ================= UART REPORTING ================= */
 
 static void Print_Metrics(const char *status)
 {
@@ -874,8 +642,6 @@ static void Print_Metrics(const char *status)
     UART_Print(msg);
 }
 
-/* ================= COOPERATIVE STOP ================= */
-
 static bool Safety_Check(void)
 {
     if (!session_active) return false;
@@ -912,8 +678,6 @@ static bool Wait_Checked(uint32_t ms)
     }
     return !Safety_Check();
 }
-
-/* ================= DIAGNOSTIC TESTS ================= */
 
 static void OLED_Test(void)
 {
@@ -992,8 +756,6 @@ static void RPM_Sensor_Test(void)
         UART_Print("RPM SENSOR TEST: STOPPED\r\n");
     }
 }
-
-/* ================= INTEGRATED SESSION ================= */
 
 static void Run_Session(char mode)
 {
@@ -1135,7 +897,7 @@ static void Run_Session(char mode)
 #else
             float sample_rate_hz = (float)SAMPLE_RATE_NOMINAL_HZ;
 #endif
-            float frequency = Calculate_FFT(sample_rate_hz);
+            float frequency = vibration_peak(buffer_x, buffer_y, buffer_z, sample_rate_hz);
             metrics.freq100 = (uint32_t)(frequency * 100.0f + 0.5f);
         } else {
             metrics.freq100 = 0U;
@@ -1224,8 +986,6 @@ static void Run_Session(char mode)
     }
 }
 
-/* ================= MAIN ================= */
-
 int main(void)
 {
     uint8_t command = 0U;
@@ -1244,7 +1004,7 @@ int main(void)
     if (HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_1) != HAL_OK) Error_Handler();
     if (HAL_TIM_IC_Start_IT(&htim2, TIM_CHANNEL_1) != HAL_OK) Error_Handler();
 
-    DSP_Init();
+    if (!vibration_init()) Error_Handler();
     OLED_Init();
 
     UART_Print("\r\nMOTOR CONDITION MONITORING\r\n");
@@ -1282,146 +1042,6 @@ int main(void)
             break;
         }
     }
-}
-
-/* ================= PERIPHERAL INITIALIZATION ================= */
-
-/* SYSCLK = 80 MHz: LSE-disciplined MSI (4 MHz) * PLLN(40) / PLLM(1) / PLLR(2). */
-void SystemClock_Config(void)
-{
-    RCC_OscInitTypeDef osc = {0};
-    RCC_ClkInitTypeDef clk = {0};
-
-    if (HAL_PWREx_ControlVoltageScaling(PWR_REGULATOR_VOLTAGE_SCALE1) != HAL_OK) Error_Handler();
-    HAL_PWR_EnableBkUpAccess();
-    __HAL_RCC_LSEDRIVE_CONFIG(RCC_LSEDRIVE_LOW);
-
-    osc.OscillatorType = RCC_OSCILLATORTYPE_LSE | RCC_OSCILLATORTYPE_MSI;
-    osc.LSEState = RCC_LSE_ON;
-    osc.MSIState = RCC_MSI_ON;
-    osc.MSICalibrationValue = 0;
-    osc.MSIClockRange = RCC_MSIRANGE_6;
-    osc.PLL.PLLState = RCC_PLL_ON;
-    osc.PLL.PLLSource = RCC_PLLSOURCE_MSI;
-    osc.PLL.PLLM = 1;
-    osc.PLL.PLLN = 40;
-    osc.PLL.PLLP = RCC_PLLP_DIV7;
-    osc.PLL.PLLQ = RCC_PLLQ_DIV2;
-    osc.PLL.PLLR = RCC_PLLR_DIV2;
-    if (HAL_RCC_OscConfig(&osc) != HAL_OK) Error_Handler();
-
-    clk.ClockType = RCC_CLOCKTYPE_HCLK | RCC_CLOCKTYPE_SYSCLK |
-                    RCC_CLOCKTYPE_PCLK1 | RCC_CLOCKTYPE_PCLK2;
-    clk.SYSCLKSource = RCC_SYSCLKSOURCE_PLLCLK;
-    clk.AHBCLKDivider = RCC_SYSCLK_DIV1;
-    clk.APB1CLKDivider = RCC_HCLK_DIV1;
-    clk.APB2CLKDivider = RCC_HCLK_DIV1;
-    if (HAL_RCC_ClockConfig(&clk, FLASH_LATENCY_4) != HAL_OK) Error_Handler();
-
-    HAL_RCCEx_EnableMSIPLLMode();
-}
-
-/* SPI1 Mode 3 (CPOL=1, CPHA=2nd edge), 80 MHz / 256 = 312.5 kHz for jumper-wire noise margin.
- * Raise prescaler to /32 (2.5 MHz) or /16 (5 MHz max for ADXL345) when increasing ODR >= 800 Hz. */
-static void MX_SPI1_Init(void)
-{
-    hspi1.Instance = SPI1;
-    hspi1.Init.Mode = SPI_MODE_MASTER;
-    hspi1.Init.Direction = SPI_DIRECTION_2LINES;
-    hspi1.Init.DataSize = SPI_DATASIZE_8BIT;
-    hspi1.Init.CLKPolarity = SPI_POLARITY_HIGH;
-    hspi1.Init.CLKPhase = SPI_PHASE_2EDGE;
-    hspi1.Init.NSS = SPI_NSS_SOFT;
-    hspi1.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_256;
-    hspi1.Init.FirstBit = SPI_FIRSTBIT_MSB;
-    hspi1.Init.TIMode = SPI_TIMODE_DISABLE;
-    hspi1.Init.CRCCalculation = SPI_CRCCALCULATION_DISABLE;
-    hspi1.Init.CRCPolynomial = 7;
-    hspi1.Init.CRCLength = SPI_CRC_LENGTH_DATASIZE;
-    hspi1.Init.NSSPMode = SPI_NSS_PULSE_DISABLE;
-    if (HAL_SPI_Init(&hspi1) != HAL_OK) Error_Handler();
-}
-
-/* TIM1 CH1 PWM: 80 MHz / (19 + 1) = 4 MHz tick; period 4000 -> 1 kHz PWM. */
-static void MX_TIM1_Init(void)
-{
-    TIM_ClockConfigTypeDef clock = {0};
-    TIM_MasterConfigTypeDef master = {0};
-    TIM_OC_InitTypeDef pwm = {0};
-    TIM_BreakDeadTimeConfigTypeDef deadtime = {0};
-
-    htim1.Instance = TIM1;
-    htim1.Init.Prescaler = 19;
-    htim1.Init.CounterMode = TIM_COUNTERMODE_UP;
-    htim1.Init.Period = PWM_COUNTS - 1U;
-    htim1.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
-    htim1.Init.RepetitionCounter = 0;
-    htim1.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
-    if (HAL_TIM_Base_Init(&htim1) != HAL_OK) Error_Handler();
-
-    clock.ClockSource = TIM_CLOCKSOURCE_INTERNAL;
-    if (HAL_TIM_ConfigClockSource(&htim1, &clock) != HAL_OK) Error_Handler();
-    if (HAL_TIM_PWM_Init(&htim1) != HAL_OK) Error_Handler();
-
-    master.MasterOutputTrigger = TIM_TRGO_RESET;
-    master.MasterOutputTrigger2 = TIM_TRGO2_RESET;
-    master.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;
-    if (HAL_TIMEx_MasterConfigSynchronization(&htim1, &master) != HAL_OK) Error_Handler();
-
-    pwm.OCMode = TIM_OCMODE_PWM1;
-    pwm.Pulse = 0;
-    pwm.OCPolarity = TIM_OCPOLARITY_HIGH;
-    pwm.OCNPolarity = TIM_OCNPOLARITY_HIGH;
-    pwm.OCFastMode = TIM_OCFAST_DISABLE;
-    pwm.OCIdleState = TIM_OCIDLESTATE_RESET;
-    pwm.OCNIdleState = TIM_OCNIDLESTATE_RESET;
-    if (HAL_TIM_PWM_ConfigChannel(&htim1, &pwm, TIM_CHANNEL_1) != HAL_OK) Error_Handler();
-
-    deadtime.OffStateRunMode = TIM_OSSR_DISABLE;
-    deadtime.OffStateIDLEMode = TIM_OSSI_DISABLE;
-    deadtime.LockLevel = TIM_LOCKLEVEL_OFF;
-    deadtime.DeadTime = 0;
-    deadtime.BreakState = TIM_BREAK_DISABLE;
-    deadtime.BreakPolarity = TIM_BREAKPOLARITY_HIGH;
-    deadtime.BreakFilter = 0;
-    deadtime.Break2State = TIM_BREAK2_DISABLE;
-    deadtime.Break2Polarity = TIM_BREAK2POLARITY_HIGH;
-    deadtime.Break2Filter = 0;
-    deadtime.AutomaticOutput = TIM_AUTOMATICOUTPUT_DISABLE;
-    if (HAL_TIMEx_ConfigBreakDeadTime(&htim1, &deadtime) != HAL_OK) Error_Handler();
-
-    HAL_TIM_MspPostInit(&htim1);
-}
-
-/* TIM2 CH1 Input Capture: 80 MHz / (79 + 1) = 1 MHz (1 us/tick), 32-bit (~71.6 min rollover).
- * ICFilter = 15 (f_DTS/32, N=8 -> ~3.2 us digital spike filter). */
-static void MX_TIM2_Init(void)
-{
-    TIM_ClockConfigTypeDef clock = {0};
-    TIM_MasterConfigTypeDef master = {0};
-    TIM_IC_InitTypeDef input = {0};
-
-    htim2.Instance = TIM2;
-    htim2.Init.Prescaler = 79;
-    htim2.Init.CounterMode = TIM_COUNTERMODE_UP;
-    htim2.Init.Period = 0xFFFFFFFFU;
-    htim2.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
-    htim2.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
-    if (HAL_TIM_Base_Init(&htim2) != HAL_OK) Error_Handler();
-
-    clock.ClockSource = TIM_CLOCKSOURCE_INTERNAL;
-    if (HAL_TIM_ConfigClockSource(&htim2, &clock) != HAL_OK) Error_Handler();
-    if (HAL_TIM_IC_Init(&htim2) != HAL_OK) Error_Handler();
-
-    master.MasterOutputTrigger = TIM_TRGO_RESET;
-    master.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;
-    if (HAL_TIMEx_MasterConfigSynchronization(&htim2, &master) != HAL_OK) Error_Handler();
-
-    input.ICPolarity = TIM_INPUTCHANNELPOLARITY_RISING;
-    input.ICSelection = TIM_ICSELECTION_DIRECTTI;
-    input.ICPrescaler = TIM_ICPSC_DIV1;
-    input.ICFilter = 15;
-    if (HAL_TIM_IC_ConfigChannel(&htim2, &input, TIM_CHANNEL_1) != HAL_OK) Error_Handler();
 }
 
 static void MX_I2C1_Init(void)
@@ -1468,64 +1088,3 @@ static void MX_I2C1_Init(void)
     oled_bus_ok = true;
     UART_Print("I2C1 INITIALIZED\r\n");
 }
-
-static void MX_USART2_UART_Init(void)
-{
-    huart2.Instance = USART2;
-    huart2.Init.BaudRate = 115200;
-    huart2.Init.WordLength = UART_WORDLENGTH_8B;
-    huart2.Init.StopBits = UART_STOPBITS_1;
-    huart2.Init.Parity = UART_PARITY_NONE;
-    huart2.Init.Mode = UART_MODE_TX_RX;
-    huart2.Init.HwFlowCtl = UART_HWCONTROL_NONE;
-    huart2.Init.OverSampling = UART_OVERSAMPLING_16;
-    huart2.Init.OneBitSampling = UART_ONE_BIT_SAMPLE_DISABLE;
-    huart2.AdvancedInit.AdvFeatureInit = UART_ADVFEATURE_NO_INIT;
-    if (HAL_UART_Init(&huart2) != HAL_OK) Error_Handler();
-}
-
-static void MX_GPIO_Init(void)
-{
-    GPIO_InitTypeDef gpio = {0};
-
-    __HAL_RCC_GPIOA_CLK_ENABLE();
-    __HAL_RCC_GPIOB_CLK_ENABLE();
-    __HAL_RCC_GPIOC_CLK_ENABLE();
-
-    HAL_GPIO_WritePin(CS_PORT, CS_PIN, GPIO_PIN_SET);
-    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_0 | GPIO_PIN_1 | LED_PIN, GPIO_PIN_RESET);
-
-    gpio.Pin = CS_PIN;
-    gpio.Mode = GPIO_MODE_OUTPUT_PP;
-    gpio.Pull = GPIO_NOPULL;
-    gpio.Speed = GPIO_SPEED_FREQ_LOW;
-    HAL_GPIO_Init(CS_PORT, &gpio);
-
-    gpio.Pin = GPIO_PIN_0 | GPIO_PIN_1 | LED_PIN;
-    HAL_GPIO_Init(GPIOB, &gpio);
-}
-
-/* Force motor outputs low directly via registers before halting on fatal error.
- * Production builds should also enable IWDG to recover from hangs/faults. */
-void Error_Handler(void)
-{
-    if (htim1.Instance == TIM1 && (RCC->APB2ENR & RCC_APB2ENR_TIM1EN)) {
-        __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, 0U);
-        TIM1->BDTR &= ~TIM_BDTR_MOE;
-    }
-    if (RCC->AHB2ENR & RCC_AHB2ENR_GPIOBEN) {
-        GPIOB->BSRR = (uint32_t)(GPIO_PIN_0 | GPIO_PIN_1) << 16;
-    }
-    __disable_irq();
-    while (1) {
-    }
-}
-
-#ifdef USE_FULL_ASSERT
-void assert_failed(uint8_t *file, uint32_t line)
-{
-    (void)file;
-    (void)line;
-    Error_Handler();
-}
-#endif
