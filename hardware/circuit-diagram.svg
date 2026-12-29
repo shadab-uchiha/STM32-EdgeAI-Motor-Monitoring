@@ -58,17 +58,17 @@
     <circle cx="462" cy="406" r="4.5" fill="#9333ea"/>
     <text x="474" y="410">D10 (PA11) · SPI CS</text>
     <circle cx="462" cy="436" r="4.5" fill="#ea580c"/>
-    <text x="474" y="440">A1 (PA1)* · SPI1_SCK</text>
+    <text x="474" y="440">A1 (PA1) · SPI1_SCK</text>
     <circle cx="462" cy="466" r="4.5" fill="#16a34a"/>
-    <text x="474" y="470">D11 (PB5)* · SPI1_MOSI</text>
+    <text x="474" y="470">D11 (PB5) · SPI1_MOSI</text>
     <circle cx="462" cy="496" r="4.5" fill="#db2777"/>
-    <text x="474" y="500">D12 (PB4)* · SPI1_MISO</text>
+    <text x="474" y="500">D12 (PB4) · SPI1_MISO</text>
   </g>
 
   <!-- MCU Right Pins -->
   <g font-size="11" font-weight="600" fill="#0f172a" text-anchor="end">
     <circle cx="778" cy="286" r="4.5" fill="#7c3aed"/>
-    <text x="766" y="290">ENA PWM · D9 (PA8)*</text>
+    <text x="766" y="290">ENA PWM · D9 (PA8)</text>
     <circle cx="778" cy="316" r="4.5" fill="#78350f"/>
     <text x="766" y="320">IN1 DIR · D3 (PB0)</text>
     <circle cx="778" cy="346" r="4.5" fill="#2563eb"/>
@@ -77,7 +77,7 @@
     <text x="766" y="380">GND (Common)</text>
 
     <circle cx="778" cy="446" r="4.5" fill="#0891b2"/>
-    <text x="766" y="450">TIM2_CH1 IC · A0 (PA0)*</text>
+    <text x="766" y="450">TIM2_CH1 IC · A0 (PA0)</text>
     <circle cx="778" cy="476" r="4.5" fill="#dc2626"/>
     <text x="766" y="480">3V3</text>
     <circle cx="778" cy="506" r="4.5" fill="#0f172a"/>
@@ -235,7 +235,7 @@
   <!-- Legend / Verification Footer -->
   <rect x="44" y="622" width="1152" height="72" rx="9" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
   <text x="62" y="644" font-size="11" font-weight="700" fill="#0f172a">Pin verification note:</text>
-  <text x="195" y="644" font-size="10.8" fill="#334155">PA11 (CS), PB0 (IN1), PB1 (IN2), PB6 (SCL), PB7 (SDA), PB3 (LD3), and USART2 are confirmed directly in firmware/main.c.</text>
-  <text x="62" y="665" font-size="10.6" fill="#475569">*PA0 (TIM2_CH1), PA1 (SPI1_SCK), PB4 (SPI1_MISO), PB5 (SPI1_MOSI), PA8 (TIM1_CH1), and supply voltages (3.3 V TCRT5000 / motor supply) are valid NUCLEO-L432KC</text>
-  <text x="62" y="681" font-size="10.6" fill="#475569">assignments from the original wiring sketch — confirm against the STM32CubeMX .ioc before powering hardware. Never feed 5 V into a non-5V-tolerant pin.</text>
+  <text x="195" y="644" font-size="10.8" fill="#334155">PA11 (CS), PB0 (IN1), PB1 (IN2), PB6 (SCL), PB7 (SDA), PB3 (LD3), and USART2 (PA2/PA15) match platform.c, main.c, and hal_msp.c.</text>
+  <text x="62" y="665" font-size="10.6" fill="#475569">PA0 (TIM2_CH1), PA1 (SPI1_SCK), PB4 (SPI1_MISO), PB5 (SPI1_MOSI), and PA8 (TIM1_CH1) match board/stm32l4xx_hal_msp.c.</text>
+  <text x="62" y="681" font-size="10.6" fill="#475569">*Supply voltages (3.3 V TCRT5000 / motor supply) must be verified in hardware wiring before powering the board. Never feed 5 V into a non-5V-tolerant pin.</text>
 </svg>
