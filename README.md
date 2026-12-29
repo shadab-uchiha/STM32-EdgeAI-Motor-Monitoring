@@ -2,7 +2,7 @@
 
 Real-time DC motor condition monitoring on an **STM32L432KC (Nucleo-L432KC)** combining SPI vibration acquisition (**ADXL345**), hardware timer optical RPM sensing (**TCRT5000**), **CMSIS-DSP** RMS/FFT analysis, and on-device **ST NanoEdge AI Studio** anomaly detection (Library 67, IPCA).
 
-> **Verification status:** Bench photos, the demo video, and [Hercules log](docs/Hercules_Test_Log.txt) were captured on the pre-refactor firmware snapshot. This branch fixes firmware bugs, reduces SRAM usage, adds host unit tests/CI, adds a clean circuit diagram, and organizes the repository into structured folders. Defaults stay compatible with Library 67 (`±4g`, `200 Hz`, `AI_DETREND_DC = 0`); re-flash and verify the refactored [firmware/main.c](firmware/main.c) on hardware before claiming updated bench numbers.
+> **Verification status:** Bench photos, video and UART log were recorded on tag [`v1.0-bench`](https://github.com/shadab-uchiha/STM32-EdgeAI-Motor-Monitoring/tree/v1.0-bench). Later commits add fixes and unit tests and have not been re-tested on hardware, which has since been dismantled.
 
 <p align="center">
   <img src="media/photos/prototype.webp" width="380" alt="STM32 motor monitoring prototype">&nbsp;&nbsp;
@@ -13,7 +13,7 @@ Real-time DC motor condition monitoring on an **STM32L432KC (Nucleo-L432KC)** co
 
 ## Live Demo Video
 
-Click the preview below to open or download the 90-second bench demo ([`media/demo/motor-demo.mp4`](media/demo/motor-demo.mp4) — live learning `L`, running test `R`, and stopped anomaly test `S` across a separate hardware run):
+Click the preview below to open or download the 90-second bench demo ([`media/demo/motor-demo.mp4`](media/demo/motor-demo.mp4) — recorded on [`v1.0-bench`](https://github.com/shadab-uchiha/STM32-EdgeAI-Motor-Monitoring/tree/v1.0-bench): live learning `L`, running test `R`, and stopped anomaly test `S` across a separate hardware run):
 
 [![Click to view motor monitoring demo video](media/demo/demo-poster.jpg)](media/demo/motor-demo.mp4)
 
@@ -38,7 +38,7 @@ Click the preview below to open or download the 90-second bench demo ([`media/de
 | Status LED | `LD3` | `D13` (`PB3`) | Confirmed in `firmware/main.c` |
 | PC Terminal | `USART2` (`115200 8N1`) | ST-LINK VCP (USB) | Confirmed in `firmware/main.c` |
 
-*\*All starred pins are electrically valid STM32L432KC alternate-function assignments — double-check them and supply voltages (`3.3 V` TCRT5000 / motor supply) against your CubeMX `.ioc` before powering hardware.*
+*\*Starred pins are electrically valid STM32L432KC alternate-function assignments from the wiring sketch; confirm them and supply voltages (`3.3 V` TCRT5000 / motor supply) against the CubeMX `.ioc` before powering hardware.*
 
 ---
 
@@ -64,7 +64,7 @@ Click the preview below to open or download the 90-second bench demo ([`media/de
 │   └── photos/                # Bench setup, wiring, OLED & Hercules captures
 ├── docs/
 │   ├── results.md             # Logged metrics, ODR analysis & known limitations
-│   └── Hercules_Test_Log.txt  # Raw pre-refactor UART session output
+│   └── Hercules_Test_Log.txt  # Raw UART session output (v1.0-bench)
 ├── .github/workflows/ci.yml   # Automated GCC + ASan/UBSan test workflow
 ├── .gitignore
 └── LICENSE                    # MIT License (firmware/docs)
@@ -72,7 +72,7 @@ Click the preview below to open or download the 90-second bench demo ([`media/de
 
 ---
 
-## Bench Results (Pre-Refactor Snapshot)
+## Bench Results ([`v1.0-bench`](https://github.com/shadab-uchiha/STM32-EdgeAI-Motor-Monitoring/tree/v1.0-bench))
 
 After 20 online learning windows on the STM32, two 5-window tests were recorded on the same board:
 
@@ -130,6 +130,9 @@ gcc -std=c11 -Wall -Wextra -Werror -Wshadow -Wconversion -Ifirmware tests/test_m
 ```
 
 ### STM32CubeIDE build
+
+> **Note:** The STM32CubeIDE project files (`.ioc`, `main.h`, `stm32l4xx_hal_msp.c`, `stm32l4xx_it.c/.h`, startup file, and linker script) are not included in this repository, so the firmware does not build on its own.
+
 1. Open your **NUCLEO-L432KC** CubeIDE project (`SPI1`, `I2C1`, `TIM1`, `TIM2`, `USART2`, CMSIS-DSP).
 2. Export **Library 67** from NanoEdge AI Studio (`GNU Arm GCC`, hard-float ABI, standard enum/wchar size) and link `libneai.a`.
 3. Copy `firmware/main.c` and `firmware/motor_math.h` (and `nanoedge/NanoEdgeAI.h` if needed), build, flash, and verify `T`, `O`, `P`, `L`, `R`, `S`, `M`, and `Q`.
