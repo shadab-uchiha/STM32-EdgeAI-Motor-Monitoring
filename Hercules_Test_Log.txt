@@ -1,6 +1,6 @@
-Source: Hercules output pasted by Mohamed Shadab Raza S in the project conversation.
-Selected excerpts are from a successful integrated firmware session; other earlier sessions failed.
-The monitoring excerpt includes the observed RPM outlier. The lines are original reported measurements.
+Original bench log captured from Hercules terminal (115200 8N1) on the pre-refactor firmware snapshot.
+Recorded session shows learning completion, running test, stationary test, and 20-window monitoring (including the 25,115 RPM outlier).
+All measurement lines below are unmodified raw terminal output. Earlier failed sessions are documented in results.md.
 
 --- Learning completion ---
 

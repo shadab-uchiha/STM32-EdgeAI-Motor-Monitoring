@@ -1,0 +1,22 @@
+# STM32CubeIDE / GCC build outputs
+Debug/
+Release/
+build/
+*.elf
+*.bin
+*.hex
+*.map
+*.list
+*.o
+*.d
+*.su
+*.cyclo
+*.exe
+test_motor_math
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.vscode/
+*.bak
+*.tmp
