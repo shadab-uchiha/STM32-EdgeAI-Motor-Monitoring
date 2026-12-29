@@ -4,7 +4,7 @@ A NUCLEO-L432KC measures DC motor vibration and optical RPM. The firmware learns
 
 [![Motor bench demonstration](media/demo/demo-poster.jpg)](media/demo/motor-demo.mp4)
 
-The [bench tag](https://github.com/shadab-uchiha/STM32-EdgeAI-Motor-Monitoring/tree/v1.0-bench) identifies the recorded prototype. The host tests use synthetic signals. No public build log for linking the revised firmware with the proprietary Library 67 archive is included in this repository, and the revised binary has not run on the bench.
+The [bench tag](https://github.com/shadab-uchiha/STM32-EdgeAI-Motor-Monitoring/tree/v1.0-bench) marks the prototype used for the photos, video and UART log. Later commits were tested on a PC with synthetic signals and have not been run on hardware (the board is dismantled). The proprietary Library 67 archive is not in this repo.
 
 ```mermaid
 flowchart LR
@@ -25,7 +25,7 @@ At 200 Hz nominal, FFT bins are 0.78125 Hz apart and Nyquist is 100 Hz. The firm
 
 [Bench results and unsuccessful runs](docs/results.md) · [Raw UART log](docs/Hercules_Test_Log.txt) · [Library 67 report](nanoedge/NanoEdgeAI_Library_67_Report.pdf) · [Circuit diagram](hardware/circuit-diagram.svg)
 
-The five logged running windows measured 527.81–601.04 RMS counts. The five stationary windows measured 2.30–9.78. A simple threshold of 100 counts agrees with all ten recorded classifications. The firmware already uses 100 counts as a learning gate. This retrospective comparison uses one session and two different operating states. A separate run with running windows classified as anomalous is documented in the results. Similarity is a model score, and testing bearing faults would require independently labelled faults across speeds, loads and mountings.
+The five logged running windows measured 527.81–601.04 RMS counts, and the five stopped windows measured 2.30–9.78. A simple 100-count threshold gives the same result on all ten windows (the firmware already uses 100 counts as a learning gate). That comparison only covers one session of running vs. stopped. An earlier run where running windows were flagged as anomalies is noted in the results. Testing actual faults like bearing wear would need labeled fault data across different speeds, loads and mountings.
 
 ## Build and test
 
@@ -37,7 +37,7 @@ python host_tests.py
 make CUBE=/path/to/STM32Cube_FW_L4_V1.18.2 NEAI=/path/to/libneai.a
 ```
 
-The target build requires Arm GCC with newlib, GNU Make, STM32CubeL4 V1.18.2 (including CMSIS-DSP), and the matching GNU Arm hard-float NanoEdge Library 67 export. Use a Cube package path without spaces. The Library ID is in [NanoEdgeAI.h](nanoedge/NanoEdgeAI.h). Obtain the archive from the matching Studio export. Retraining can generate a different model. The build produces `build/motor.elf`, `.bin` and `.map`. Public CI runs host tests without the proprietary archive.
+The target build needs Arm GCC with newlib, GNU Make, STM32CubeL4 V1.18.2 (with CMSIS-DSP), and your matching NanoEdge Library 67 export (`libneai.a`, ID in [NanoEdgeAI.h](nanoedge/NanoEdgeAI.h)). Use a Cube path with no spaces. It outputs `build/motor.elf`, `.bin` and `.map`. CI only runs the host tests because `libneai.a` is proprietary.
 
 The [board directory](board) contains the board support files (MSP, interrupts, HAL config, linker script, and timebase) for this motor project. TIM6 supplies the HAL tick and TIM2 handles optical capture. The [DSP implementation](firmware/vibration_dsp.c) uses CMSIS-DSP on target. Its host test substitutes a direct DFT for the transform and checks the production windowing, power accumulation, peak selection and RMS against NumPy. The simulation covers aliasing, clipping-shaped input and non-integer bins. Sensor saturation rejection requires separate acquisition checks.
 
