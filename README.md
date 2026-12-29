@@ -4,7 +4,7 @@ A NUCLEO-L432KC measures DC motor vibration and optical RPM. The firmware learns
 
 [![Motor bench demonstration](media/demo/demo-poster.jpg)](media/demo/motor-demo.mp4)
 
-The [bench tag](https://github.com/shadab-uchiha/STM32-EdgeAI-Motor-Monitoring/tree/v1.0-bench) identifies the recorded prototype. The revised firmware links with the real Library 67 archive. The host tests use synthetic signals. The revised binary has not run on the bench.
+The [bench tag](https://github.com/shadab-uchiha/STM32-EdgeAI-Motor-Monitoring/tree/v1.0-bench) identifies the recorded prototype. The host tests use synthetic signals. No public build log for linking the revised firmware with the proprietary Library 67 archive is included in this repository, and the revised binary has not run on the bench.
 
 ```mermaid
 flowchart LR
