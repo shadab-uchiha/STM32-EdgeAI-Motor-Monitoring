@@ -22,7 +22,7 @@ Each row below pairs the same window index from the logged 5-window running and 
 | 4 | 5694 | 94.90 | 92.97 | 527.81 / 2.06 g | 100% | 2.37 | 0% |
 | 5 | 5767 | 96.12 | 92.97 | 529.98 / 2.07 g | 100% | 2.32 | 0% |
 
-*\*Every logged window captured 256 samples in `1254 ms` (two monitor windows took `1256 ms`), giving a capture-duration estimate of `~204.1 Hz` rather than `200.0 Hz`. Scaling window 4's `92.97 Hz` by `204.15 / 200` gives `94.90 Hz`, numerically close to the optical shaft frequency for that window. The logged maxima alone cannot resolve aliasing. The refactored firmware computes effective ODR per window (`USE_MEASURED_SAMPLE_RATE = 1`).*
+*\*Every logged window captured 256 samples in `1254 ms` (two monitor windows took `1256 ms`), giving a capture-duration estimate of `~204.1 Hz` rather than `200.0 Hz`. Scaling window 4's `92.97 Hz` by `204.15 / 200` gives `94.90 Hz`, numerically close to the optical shaft frequency for that window. The logged maxima alone cannot resolve aliasing.*
 
 Stopped windows recorded zero optical pulses. Window 1 reported a `3.91 Hz` peak (`RMS: 9.78`); windows 2–5 were below the `5.0` RMS FFT gate (`FFT: NA`).
 
@@ -60,6 +60,6 @@ NanoEdge AI Studio 5.3.0 evaluated 6,944 candidate libraries on 20 running and 2
 ## Known Limits Observed on the Bench
 
 - **Cross-session repeatability:** In an earlier session, all five running windows were flagged as anomalies. Likely contributors: loose taped sensor shifting the DC gravity vector (Library 67 uses `Detrend: No`) and motor supply voltage sag causing speed drift (`5,529–6,230 RPM` across runs).
-- **Optical glitch spike:** The 20-window monitor logged `25,115 RPM` (equivalent to about `2,389 µs` at one pulse per revolution) between `5,744` and `5,641 RPM` ([Hercules_Test_Log.txt:85](Hercules_Test_Log.txt)). Refactored firmware applies both `MIN_PULSE_PERIOD_US = 3500U` and a 5-sample median filter, and tracks `PULSES` vs. `RAWP`.
+- **Optical glitch spike:** The 20-window monitor logged `25,115 RPM` (equivalent to about `2,389 µs` at one pulse per revolution) between `5,744` and `5,641 RPM` ([Hercules_Test_Log.txt:85](Hercules_Test_Log.txt)).
 - **Aliasing & range:** At `200 Hz` ODR (`100 Hz` Nyquist), a `6,230 RPM` (`103.8 Hz`) shaft exceeds Nyquist. At `±4g`, `2.34 g` RMS plus static gravity leaves limited headroom before clipping.
 - **Transient capture errors:** One earlier running batch accepted `20/27` attempts; stationary passed `20/20`.

@@ -1,44 +1,21 @@
-# STM32 Edge AI motor monitoring
+# STM32 motor condition monitoring
 
-A NUCLEO-L432KC measures DC motor vibration and optical RPM. The firmware learns running vibration with NanoEdge Library 67 and compares subsequent 256-sample windows with that baseline.
+A NUCLEO-L432KC reads vibration from an ADXL345 and measures motor speed with an optical sensor. NanoEdge AI learns the vibration pattern of the running motor. The OLED and serial terminal show RPM, vibration RMS, peak frequency and similarity to the learned pattern.
 
 [![Motor bench demonstration](media/demo/demo-poster.jpg)](media/demo/motor-demo.mp4)
 
+## Build and run
 
-```mermaid
-flowchart LR
-    ADXL345 --> FIFO --> XYZ[256 XYZ samples]
-    XYZ --> RMS[Remove axis means and calculate RMS]
-    XYZ --> FFT[Hann window and three real FFTs]
-    XYZ --> AI[Interleaved raw XYZ to Library 67]
-    Optical --> TIM2 --> RPM[Reject short intervals and take median]
-    AI --> Report[UART and OLED]
-    RPM --> Report
-    FFT --> Report
-    RMS --> Report
-```
+1. In STM32CubeIDE 1.19.0, choose **File → Import → General → Existing Projects into Workspace**.
+2. Select the repository root and import **Motor_Condition_Monitoring**. The project includes the drivers, FreeRTOS, CMSIS-DSP and NanoEdge AI libraries.
+3. Build the **Debug** configuration. Connect the Nucleo board over ST-LINK and flash the project.
+4. Open the ST-LINK serial port at **115200 8N1**. Send **T** to check the accelerometer. Secure the motor before sending **L** to start the learning run. After learning completes, send **R** for a running test or **S** for a stopped test.
 
-At 200 Hz nominal, FFT bins are 0.78125 Hz apart and Nyquist is 100 Hz. The firmware estimates the effective sample rate from capture duration. At 6,230 RPM the shaft turns at 103.8 Hz, so a spectrum from this setup cannot establish the true shaft frequency by itself. Capture duration does not measure individual sample jitter.
+The application is in [Core/Src/main.c](Core/Src/main.c). The [circuit diagram](hardware/circuit-diagram.svg) shows the bench wiring.
 
-## Verification
+## Bench tests
 
-[Bench results and unsuccessful runs](docs/results.md) · [Raw UART log](docs/Hercules_Test_Log.txt) · [Library 67 report](nanoedge/NanoEdgeAI_Library_67_Report.pdf) · [Circuit diagram](hardware/circuit-diagram.svg)
-
-The five logged running windows measured 527.81–601.04 RMS counts, and the five stopped windows measured 2.30–9.78. A simple 100-count threshold gives the same result on all ten windows (the firmware already uses 100 counts as a learning gate). That comparison only covers one session of running vs. stopped. An earlier run where running windows were flagged as anomalies is noted in the results. Testing actual faults like bearing wear would need labeled fault data across different speeds, loads and mountings.
-
-## Build and test
-
-Use Python 3.11, host GCC and gcov for the tests. NumPy supplies the reference spectrum.
-
-```sh
-python -m pip install numpy==1.26.4
-python host_tests.py
-make CUBE=/path/to/STM32Cube_FW_L4_V1.18.2 NEAI=/path/to/libneai.a
-```
-
-The target build needs Arm GCC with newlib, GNU Make, STM32CubeL4 V1.18.2 (with CMSIS-DSP), and your matching NanoEdge Library 67 export (`libneai.a`, ID in [NanoEdgeAI.h](nanoedge/NanoEdgeAI.h)). Use a Cube path with no spaces. It outputs `build/motor.elf`, `.bin` and `.map`. CI only runs the host tests because `libneai.a` is proprietary.
-
-The [board directory](board) contains the board support files (MSP, interrupts, HAL config, linker script, and timebase) for this motor project. TIM6 supplies the HAL tick and TIM2 handles optical capture. The [DSP implementation](firmware/vibration_dsp.c) uses CMSIS-DSP on target. Its host test substitutes a direct DFT for the transform and checks the production windowing, power accumulation, peak selection and RMS against NumPy. The simulation covers aliasing, clipping-shaped input and non-integer bins. Sensor saturation rejection requires separate acquisition checks.
+The [bench results](docs/results.md) and [UART log](docs/Hercules_Test_Log.txt) cover running and stopped tests. They do not establish how reliably the system detects bearing damage or other motor faults. See the [NanoEdge AI report](nanoedge/NanoEdgeAI_Library_67_Report.pdf) for the model configuration.
 
 ## Connections
 
