@@ -4,6 +4,21 @@ A NUCLEO-L432KC reads vibration from an ADXL345 and measures motor speed with an
 
 [![Motor bench demonstration](media/demo/demo-poster.jpg)](media/demo/motor-demo.mp4)
 
+## System architecture
+
+[![Vibration and RPM measurement, NanoEdge AI processing, display and motor control](hardware/system-architecture.svg)](hardware/system-architecture.svg)
+
+The STM32 processes 256 samples per axis at a time. It calculates vibration strength (RMS) and peak frequency (FFT) while NanoEdge AI compares the same vibration data with the learned baseline. A similarity score of 70% or higher gives `NORMAL`. A lower score gives `ANOMALY`. The optical sensor measures RPM independently.
+
+## Circuit diagram
+
+[![NUCLEO-L432KC pin connections for the ADXL345, TCRT5000, L298N, DC motor and SSD1306 OLED](hardware/circuit-diagram.svg)](hardware/circuit-diagram.svg)
+
+Use the **D** and **A** labels on the Nucleo headers. The adjacent **PA** and **PB** labels identify the same pins on the STM32. See [ST’s board pinout](https://www.st.com/resource/en/user_manual/dm00231744-stm32-nucleo32-boards-mb1180-stmicroelectronics.pdf#page=30) and the [connection table](#connections).
+
+- Remove the L298N **ENA** jumper before connecting D9. Use a separate motor supply and connect its negative terminal to the common ground.
+- Check the L298N module’s logic supply and regulator jumper before powering it. Use 3.3 V compatible sensors and OLED signals.
+
 ## Build and run
 
 1. In STM32CubeIDE 1.19.0, choose **File → Import → General → Existing Projects into Workspace**.
@@ -11,7 +26,7 @@ A NUCLEO-L432KC reads vibration from an ADXL345 and measures motor speed with an
 3. Build the **Debug** configuration. Connect the Nucleo board over ST-LINK and flash the project.
 4. Open the ST-LINK serial port at **115200 8N1**. Send **T** to check the accelerometer. Secure the motor before sending **L** to start the learning run. After learning completes, send **R** for a running test or **S** for a stopped test.
 
-The application is in [Core/Src/main.c](Core/Src/main.c). The [circuit diagram](hardware/circuit-diagram.svg) shows the bench wiring.
+The application is in [Core/Src/main.c](Core/Src/main.c).
 
 ## Bench tests
 

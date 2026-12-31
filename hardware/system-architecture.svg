@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="638" viewBox="0 0 1120 638" font-family="Arial, sans-serif"><title>Motor monitoring system architecture</title><rect width="1120" height="638" fill="#f5f8fa"/>
+<text x="166" y="48" font-size="25" fill="#132f45" font-weight="700" text-anchor="middle">Sensors</text>
+<text x="538" y="48" font-size="25" fill="#132f45" font-weight="700" text-anchor="middle">STM32L432KC</text>
+<text x="957" y="48" font-size="25" fill="#132f45" font-weight="700" text-anchor="middle">Readout</text>
+<rect x="354" y="70" width="368" height="378" rx="20" fill="#e8eff4" stroke="#cfdee7" stroke-width="2"/>
+<rect x="28" y="114" width="276" height="128" rx="14" fill="white" stroke="#00776e" stroke-width="2"/>
+<text x="166.0" y="148" font-size="23" fill="#00776e" font-weight="700" text-anchor="middle">ADXL345</text>
+<text x="166.0" y="178" font-size="19" fill="#132f45" font-weight="400" text-anchor="middle">X, Y, Z vibration</text>
+<text x="166.0" y="204" font-size="19" fill="#132f45" font-weight="400" text-anchor="middle">200 Hz over SPI</text>
+<rect x="374" y="88" width="328" height="92" rx="14" fill="white" stroke="#00776e" stroke-width="2"/>
+<text x="538.0" y="122" font-size="23" fill="#00776e" font-weight="700" text-anchor="middle">Signal processing</text>
+<text x="538.0" y="152" font-size="19" fill="#132f45" font-weight="400" text-anchor="middle">RMS and FFT peak</text>
+<rect x="374" y="202" width="328" height="100" rx="14" fill="white" stroke="#00776e" stroke-width="2"/>
+<text x="538.0" y="236" font-size="23" fill="#00776e" font-weight="700" text-anchor="middle">NanoEdge AI</text>
+<text x="538.0" y="266" font-size="19" fill="#132f45" font-weight="400" text-anchor="middle">Compare vibration with</text>
+<text x="538.0" y="292" font-size="19" fill="#132f45" font-weight="400" text-anchor="middle">the learned baseline</text>
+<rect x="28" y="330" width="276" height="100" rx="14" fill="white" stroke="#215fa9" stroke-width="2"/>
+<text x="166.0" y="364" font-size="23" fill="#215fa9" font-weight="700" text-anchor="middle">TCRT5000</text>
+<text x="166.0" y="394" font-size="19" fill="#132f45" font-weight="400" text-anchor="middle">Optical pulses</text>
+<rect x="374" y="330" width="328" height="100" rx="14" fill="white" stroke="#215fa9" stroke-width="2"/>
+<text x="538.0" y="364" font-size="23" fill="#215fa9" font-weight="700" text-anchor="middle">Timer capture</text>
+<text x="538.0" y="394" font-size="19" fill="#132f45" font-weight="400" text-anchor="middle">Pulse interval → RPM</text>
+<path d="M336 134 L374 134" stroke="#00776e" stroke-width="3"/>
+<path d="M374 134 l-11 -6 v12 Z" fill="#00776e" transform="rotate(0 374 134)"/>
+<path d="M336 252 L374 252" stroke="#00776e" stroke-width="3"/>
+<path d="M374 252 l-11 -6 v12 Z" fill="#00776e" transform="rotate(0 374 252)"/>
+<path d="M304 178 L336 178" stroke="#00776e" stroke-width="3"/>
+<circle cx="304" cy="178" r="5" fill="#00776e"/>
+<circle cx="336" cy="178" r="5" fill="#00776e"/>
+<path d="M336 134 L336 252" stroke="#00776e" stroke-width="3"/>
+<circle cx="336" cy="134" r="5" fill="#00776e"/>
+<circle cx="336" cy="252" r="5" fill="#00776e"/>
+<path d="M304 380 L374 380" stroke="#215fa9" stroke-width="3"/>
+<path d="M374 380 l-11 -6 v12 Z" fill="#215fa9" transform="rotate(0 374 380)"/>
+<rect x="796" y="88" width="296" height="342" rx="14" fill="white" stroke="#6546a5" stroke-width="2"/>
+<text x="944" y="130" font-size="24" fill="#6546a5" font-weight="700" text-anchor="middle">OLED + serial</text>
+<text x="944" y="174" font-size="21" fill="#132f45" font-weight="700" text-anchor="middle">Vibration</text>
+<text x="944" y="202" font-size="19" fill="#425e71" font-weight="400" text-anchor="middle">RMS and peak Hz</text>
+<text x="944" y="261" font-size="21" fill="#132f45" font-weight="700" text-anchor="middle">Motor condition</text>
+<text x="944" y="289" font-size="19" fill="#425e71" font-weight="400" text-anchor="middle">Similarity and status</text>
+<text x="944" y="355" font-size="21" fill="#132f45" font-weight="700" text-anchor="middle">Speed</text>
+<text x="944" y="383" font-size="19" fill="#425e71" font-weight="400" text-anchor="middle">RPM</text>
+<path d="M702 134 L796 134" stroke="#00776e" stroke-width="3"/>
+<path d="M796 134 l-11 -6 v12 Z" fill="#00776e" transform="rotate(0 796 134)"/>
+<path d="M702 252 L796 252" stroke="#00776e" stroke-width="3"/>
+<path d="M796 252 l-11 -6 v12 Z" fill="#00776e" transform="rotate(0 796 252)"/>
+<path d="M702 380 L796 380" stroke="#215fa9" stroke-width="3"/>
+<path d="M796 380 l-11 -6 v12 Z" fill="#215fa9" transform="rotate(0 796 380)"/>
+<text x="28" y="493" font-size="24" fill="#a74812" font-weight="700" text-anchor="start">Motor control</text>
+<rect x="28" y="513" width="230" height="96" rx="14" fill="white" stroke="#a74812" stroke-width="2"/>
+<text x="143.0" y="547" font-size="23" fill="#a74812" font-weight="700" text-anchor="middle">PC terminal</text>
+<text x="143.0" y="577" font-size="19" fill="#132f45" font-weight="400" text-anchor="middle">Serial command</text>
+<rect x="318" y="513" width="224" height="96" rx="14" fill="white" stroke="#a74812" stroke-width="2"/>
+<text x="430.0" y="547" font-size="23" fill="#a74812" font-weight="700" text-anchor="middle">STM32</text>
+<text x="430.0" y="577" font-size="19" fill="#132f45" font-weight="400" text-anchor="middle">PWM and direction</text>
+<path d="M258 561 L318 561" stroke="#a74812" stroke-width="3"/>
+<path d="M318 561 l-11 -6 v12 Z" fill="#a74812" transform="rotate(0 318 561)"/>
+<rect x="602" y="513" width="224" height="96" rx="14" fill="white" stroke="#a74812" stroke-width="2"/>
+<text x="714.0" y="547" font-size="23" fill="#a74812" font-weight="700" text-anchor="middle">L298N</text>
+<text x="714.0" y="577" font-size="19" fill="#132f45" font-weight="400" text-anchor="middle">Motor driver</text>
+<path d="M542 561 L602 561" stroke="#a74812" stroke-width="3"/>
+<path d="M602 561 l-11 -6 v12 Z" fill="#a74812" transform="rotate(0 602 561)"/>
+<rect x="886" y="513" width="206" height="96" rx="14" fill="white" stroke="#a74812" stroke-width="2"/>
+<text x="989.0" y="547" font-size="23" fill="#a74812" font-weight="700" text-anchor="middle">DC motor</text>
+<text x="989.0" y="577" font-size="19" fill="#132f45" font-weight="400" text-anchor="middle">Shaft rotation</text>
+<path d="M826 561 L886 561" stroke="#a74812" stroke-width="3"/>
+<path d="M886 561 l-11 -6 v12 Z" fill="#a74812" transform="rotate(0 886 561)"/>
+</svg>
